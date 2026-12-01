@@ -9,16 +9,16 @@
     brandLogoHeight = null
 %}
 
-<header {{ attrs({class: 'sy sy-pa-simple-header'}, attributes.all) }}>
+<header {{ sy_attrs({class: 'sy sy-pa-simple-header'}, attributes.all) }}>
     {% if logo %}
-        <twig:SylamentPanels:Logo :brandName="brandName" :brandLogo="brandLogo" :darkModeBrandLogo="darkModeBrandLogo" :brandLogoHeight="brandLogoHeight" />
+        {% block simple_header_logo %}<twig:SylamentPanels:Logo :brandName="brandName" :brandLogo="brandLogo" :darkModeBrandLogo="darkModeBrandLogo" :brandLogoHeight="brandLogoHeight" />{% endblock simple_header_logo %}
     {% endif %}
 
-    {% if heading is filled %}
-        <h1 class="sy-pa-simple-header-heading">{{ heading }}</h1>
+    {% if heading is sy_filled %}
+        {% block simple_header_heading %}<h1 class="sy-pa-simple-header-heading">{{ heading }}</h1>{% endblock simple_header_heading %}
     {% endif %}
 
-    {% if subheading is filled %}
-        <p class="sy-pa-simple-header-subheading">{{ subheading }}</p>
+    {% if subheading is sy_filled %}
+        {% block simple_header_subheading %}<p class="sy-pa-simple-header-subheading">{{ subheading }}</p>{% endblock simple_header_subheading %}
     {% endif %}
 </header>

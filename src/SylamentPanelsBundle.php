@@ -4,14 +4,32 @@ declare(strict_types=1);
 
 namespace Sylament\Panels;
 
+use Doctrine\Persistence\ManagerRegistry;
+use Sylament\Panels\Checks\CheckRunner;
+use Sylament\Panels\Checks\StimulusSetupCheck;
+use Sylament\Panels\Commands\CheckCommand;
+use Sylament\Panels\Commands\InstallCommand;
+use Sylament\Panels\Commands\InstalledPackageReader;
+use Sylament\Panels\Commands\MakePageCommand;
+use Sylament\Panels\Commands\MakePanelCommand;
+use Sylament\Panels\Commands\MakeRelationManagerCommand;
+use Sylament\Panels\Commands\MakeResourceCommand;
+use Sylament\Panels\Commands\MakeThemeCommand;
+use Sylament\Panels\Contracts\Plugin;
 use Sylament\Panels\Controllers\PageController;
+use Sylament\Panels\Controllers\RedirectToHomeController;
 use Sylament\Panels\DependencyInjection\Compiler\GlobalSearchProviderPass;
 use Sylament\Panels\DependencyInjection\Compiler\PageComponentPass;
+use Sylament\Panels\DependencyInjection\Compiler\PluginResolverPass;
 use Sylament\Panels\DependencyInjection\Compiler\RelationManagerComponentPass;
 use Sylament\Panels\DependencyInjection\Compiler\ResourcePass;
+use Sylament\Panels\DependencyInjection\DiscoverableComponents;
+use Sylament\Panels\DependencyInjection\PluginResolver;
+use Sylament\Panels\EventListener\BootCurrentPanelListener;
 use Sylament\Panels\GlobalSearch\GlobalSearchProviderRegistry;
 use Sylament\Panels\GlobalSearch\Providers\Contracts\GlobalSearchProvider;
 use Sylament\Panels\GlobalSearch\Providers\DefaultGlobalSearchProvider;
+use Sylament\Panels\Icons\PanelIconFinder;
 use Sylament\Panels\Pages\Dashboard;
 use Sylament\Panels\Pages\Page;
 use Sylament\Panels\Resources\RelationManagers\RelationGroup;
@@ -19,37 +37,71 @@ use Sylament\Panels\Resources\RelationManagers\RelationManager;
 use Sylament\Panels\Resources\Resource;
 use Sylament\Panels\Resources\ResourceRegistry;
 use Sylament\Panels\Routing\PanelRouteLoader;
+use Sylament\Panels\Twig\Extension\PanelExtension;
 use Sylament\Support\SylamentBundle;
+use Symfony\Bundle\MakerBundle\MakerBundle;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
+use Symfony\Component\HttpKernel\KernelEvents;
 
+use function Symfony\Component\DependencyInjection\Loader\Configurator\inline_service;
+use function Symfony\Component\DependencyInjection\Loader\Configurator\param;
+use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_iterator;
 
 class SylamentPanelsBundle extends SylamentBundle
 {
+    public const string PANEL_PROVIDER_TAG = 'sylament.panels.panel_provider';
+
+    public const string PAGE_TAG = 'sylament.panels.page';
+
+    public const string RESOURCE_TAG = 'sylament.panels.resource';
+
+    public const string RELATION_MANAGER_TAG = 'sylament.panels.relation_manager';
+
+    public const string GLOBAL_SEARCH_PROVIDER_TAG = 'sylament.panels.global_search_provider';
+
+    public const string PLUGIN_TAG = 'sylament.panels.plugin';
+
+    /**
+     * Private, and tagged by the definitions below alone: no autoconfiguration reaches it, so an application's class that
+     * implements the `@internal` `Check` is never collected.
+     */
+    private const string CHECK_TAG = 'sylament.panels.check';
+
+    /**
+     * The bundle a kernel that wants a theme built on tailwind:build runs; its class is not installed here, so the guard
+     * reads it as a string.
+     */
+    private const string TAILWIND_BUNDLE = 'Symfonycasts\\TailwindBundle\\SymfonycastsTailwindBundle';
+
     public function build(ContainerBuilder $container): void
     {
         parent::build($container);
 
         $container->registerForAutoconfiguration(PanelProvider::class)
-            ->addTag('sylament.panels.panel_provider');
+            ->addTag(self::PANEL_PROVIDER_TAG);
 
         $container->registerForAutoconfiguration(Page::class)
-            ->addTag('sylament.panels.page');
+            ->addTag(self::PAGE_TAG);
 
         $container->registerForAutoconfiguration(Resource::class)
-            ->addTag('sylament.panels.resource');
+            ->addTag(self::RESOURCE_TAG);
 
         $container->registerForAutoconfiguration(GlobalSearchProvider::class)
-            ->addTag('sylament.panels.global_search_provider');
+            ->addTag(self::GLOBAL_SEARCH_PROVIDER_TAG);
 
         $container->registerForAutoconfiguration(RelationManager::class)
-            ->addTag('sylament.panels.relation_manager');
+            ->addTag(self::RELATION_MANAGER_TAG);
+
+        $container->registerForAutoconfiguration(Plugin::class)
+            ->addTag(self::PLUGIN_TAG);
 
         $container->addCompilerPass(new PageComponentPass(), priority: 10);
         $container->addCompilerPass(new RelationManagerComponentPass(), priority: 10);
         $container->addCompilerPass(new ResourcePass(), priority: 10);
         $container->addCompilerPass(new GlobalSearchProviderPass(), priority: 10);
+        $container->addCompilerPass(new PluginResolverPass());
     }
 
     /**
@@ -59,6 +111,7 @@ class SylamentPanelsBundle extends SylamentBundle
     {
         $configurator->services()
             ->load(__NAMESPACE__ . '\\Navigation\\', __DIR__ . '/Navigation/*.php')
+                ->exclude([__DIR__ . '/Navigation/NavigationBuilder.php'])
                 ->autowire()
                 ->autoconfigure()
             ->set(RelationGroup::class)
@@ -68,26 +121,123 @@ class SylamentPanelsBundle extends SylamentBundle
                 ->autowire()
                 ->autoconfigure()
             ->set(PanelRegistry::class)
-                ->args([tagged_iterator('sylament.panels.panel_provider')])
+                ->args([tagged_iterator(self::PANEL_PROVIDER_TAG)])
             ->set(ResourceRegistry::class)
+            ->set(DiscoverableComponents::class)
+                ->args(['$resources' => [], '$pages' => []])
             ->set(GlobalSearchProviderRegistry::class)
             ->set(DefaultGlobalSearchProvider::class)
                 ->autowire()
                 ->autoconfigure()
             ->set(CurrentPanel::class)
                 ->autowire()
+            ->set('sylament_panels.plugin_resolver', PluginResolver::class)
+                ->args([
+                    '$plugins' => null,
+                    '$currentPanel' => service(CurrentPanel::class),
+                    '$registry' => service(PanelRegistry::class),
+                ])
+            ->set('sylament_panels.current_overrides', CurrentPanelOverrides::class)
+                ->decorate('sylament_support.null_current_overrides')
+                ->args([
+                    '$currentPanel' => service(CurrentPanel::class),
+                    '$registry' => service(PanelRegistry::class),
+                    '$inner' => service('.inner'),
+                ])
+            ->set('sylament_panels.icon_finder', PanelIconFinder::class)
+                ->args([service(PanelRegistry::class)])
+                ->tag('ux_icons.finder')
+            ->set('sylament_panels.panel_extension', PanelExtension::class)
+                ->args([service(CurrentPanel::class)])
+                ->tag('twig.extension')
             ->set(Dashboard::class)
                 ->autowire()
                 ->autoconfigure()
             ->set(PageController::class)
                 ->autowire()
                 ->tag('controller.service_arguments')
+            ->set(RedirectToHomeController::class)
+                ->autowire()
+                ->tag('controller.service_arguments')
+            ->set('sylament_panels.boot_current_panel_listener', BootCurrentPanelListener::class)
+                ->autowire()
+                ->tag('kernel.event_listener', ['event' => KernelEvents::CONTROLLER])
             ->set('sylament_panels.route_loader', PanelRouteLoader::class)
                 ->autowire()
+                ->args([
+                    '$routeFileLoader' => service('routing.loader.php'),
+                    '$environment' => param('kernel.environment'),
+                ])
                 ->tag('routing.route_loader')
+            ->load(__NAMESPACE__ . '\\Checks\\', __DIR__ . '/Checks/*Check.php')
+                ->exclude([__DIR__ . '/Checks/Check.php'])
+                ->autowire()
+                ->tag(self::CHECK_TAG)
+            ->set('sylament_panels.check_runner', CheckRunner::class)
+                ->args([
+                    '$checks' => tagged_iterator(self::CHECK_TAG),
+                    '$projectDirectory' => param('kernel.project_dir'),
+                    '$bundles' => param('kernel.bundles'),
+                    '$isDebug' => param('kernel.debug'),
+                    '$panelRegistry' => service(PanelRegistry::class),
+                    '$importMapConfigReader' => service('asset_mapper.importmap.config_reader'),
+                    '$assetMapperRepository' => service('asset_mapper.repository'),
+                    '$router' => service('router'),
+                    '$installedPackageReader' => inline_service(InstalledPackageReader::class),
+                ])
+            ->set('sylament_panels.check_command', CheckCommand::class)
+                ->args(['$checkRunner' => service('sylament_panels.check_runner')])
+                ->tag('console.command')
+            ->set('sylament_panels.install_command', InstallCommand::class)
+                ->args([
+                    '$projectDirectory' => param('kernel.project_dir'),
+                    '$importMapManager' => service('asset_mapper.importmap.manager'),
+                    '$importMapConfigReader' => service('asset_mapper.importmap.config_reader'),
+                    '$panelRegistry' => service(PanelRegistry::class),
+                    '$installedPackageReader' => inline_service(InstalledPackageReader::class),
+                    '$checkRunner' => service('sylament_panels.check_runner'),
+                    '$stimulusSetupCheck' => service(StimulusSetupCheck::class),
+                ])
+                ->tag('console.command')
             ->load(__NAMESPACE__ . '\\Twig\\Components\\', __DIR__ . '/Twig/Components/')
                 ->autowire()
                 ->autoconfigure();
+
+        $this->loadMakers($configurator, $container);
+    }
+
+    /**
+     * The makers extend MakerBundle's `AbstractMaker`, so each is a service only in a kernel that runs MakerBundle, which
+     * a dev-only package leaves out of `prod`.
+     */
+    private function loadMakers(ContainerConfigurator $configurator, ContainerBuilder $container): void
+    {
+        if (! $this->hasKernelBundle($container, MakerBundle::class)) {
+            return;
+        }
+
+        $configurator->services()
+            ->set('sylament_panels.make_panel_command', MakePanelCommand::class)
+                ->args(['$installCommand' => service('sylament_panels.install_command')])
+                ->tag('maker.command')
+            ->set('sylament_panels.make_resource_command', MakeResourceCommand::class)
+                ->args(['$panelRegistry' => service(PanelRegistry::class), '$managerRegistry' => service(ManagerRegistry::class)->nullOnInvalid()])
+                ->tag('maker.command')
+            ->set('sylament_panels.make_page_command', MakePageCommand::class)
+                ->args(['$panelRegistry' => service(PanelRegistry::class), '$managerRegistry' => service(ManagerRegistry::class)->nullOnInvalid(), '$templatesDirectory' => param('twig.default_path')])
+                ->tag('maker.command')
+            ->set('sylament_panels.make_relation_manager_command', MakeRelationManagerCommand::class)
+                ->args(['$panelRegistry' => service(PanelRegistry::class), '$managerRegistry' => service(ManagerRegistry::class)->nullOnInvalid()])
+                ->tag('maker.command')
+            ->set('sylament_panels.make_theme_command', MakeThemeCommand::class)
+                ->args([
+                    '$panelRegistry' => service(PanelRegistry::class),
+                    '$installedPackageReader' => inline_service(InstalledPackageReader::class),
+                    '$projectDirectory' => param('kernel.project_dir'),
+                    '$templatesDirectory' => param('twig.default_path'),
+                    '$hasTailwindBundle' => $this->hasKernelBundle($container, self::TAILWIND_BUNDLE),
+                ])
+                ->tag('maker.command');
     }
 
     public function prependExtension(ContainerConfigurator $configurator, ContainerBuilder $container): void

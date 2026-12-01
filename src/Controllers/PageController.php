@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Sylament\Panels\Controllers;
 
+use Locale;
 use LogicException;
 use Psr\Container\ContainerInterface;
 use Sylament\Panels\CurrentPanel;
@@ -13,15 +14,20 @@ use Sylament\Support\Enums\Width;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
+use Symfony\Component\Translation\LocaleSwitcher;
 use Twig\Environment;
 use Twig\Error\RuntimeError;
 
+/**
+ * @internal
+ */
 final readonly class PageController
 {
     public function __construct(
         private CurrentPanel $currentPanel,
         private ContainerInterface $pages,
         private Environment $twig,
+        private LocaleSwitcher $localeSwitcher,
     ) {
     }
 
@@ -29,6 +35,8 @@ final readonly class PageController
     {
         $panel = $this->currentPanel->get()
             ?? throw new LogicException('Panel page routes must carry a `_sylament_panel` default that resolves to a registered panel.');
+
+        $this->currentPanel->boot();
 
         $pageClass = $request->attributes->get('_sylament_page');
 
@@ -47,11 +55,6 @@ final readonly class PageController
         }
 
         $layout = $page->getLayout();
-
-        if (! in_array($layout, [Page::LAYOUT, SimplePage::LAYOUT], true)) {
-            throw new LogicException(sprintf('The page %s names the layout "%s"; only %s and %s ship — a third layout is a Document template override.', $pageClass, $layout, Page::LAYOUT, SimplePage::LAYOUT));
-        }
-
         $isSimple = $layout === SimplePage::LAYOUT;
         $layoutData = $page->getLayoutData();
         $declaredWidth = $layoutData['maxContentWidth'] ?? null;
@@ -66,14 +69,35 @@ final readonly class PageController
                 ? ($panel->getSimplePageMaxContentWidth() ?? Width::Large)
                 : ($panel->getMaxContentWidth() ?? Width::SevenExtraLarge));
 
+        $renderHookScopes = $page->getRenderHookScopes();
+
+        $locale = $this->localeSwitcher->getLocale();
+
+        $htmlAttributes = [
+            'lang' => str_replace('_', '-', $locale),
+            'dir' => Locale::isRightToLeft($locale) ? 'rtl' : 'ltr',
+            ...$page->getExtraHtmlAttributes(),
+        ];
+
+        if ($panel->hasDarkMode() && $panel->isDarkModeForced()) {
+            $htmlAttributes['class'] = isset($htmlAttributes['class']) ? "dark {$htmlAttributes['class']}" : 'dark';
+        }
+
         try {
             $document = $this->twig->render('@SylamentPanels/partials/Document/index.html.twig', [
                 'panel' => $panel,
                 'pageTitle' => $page->getTitle(),
-                'layout' => $layout,
-                'maxContentWidthClass' => $this->resolveMaxContentWidthClass($maxContentWidth),
-                'hasTopbar' => (bool) ($layoutData['hasTopbar'] ?? true),
+                'htmlAttributes' => $htmlAttributes,
                 'bodyAttributes' => $page->getExtraBodyAttributes(),
+                'renderHookScopes' => $renderHookScopes,
+                'layout' => $layout,
+                'layoutProps' => [
+                    'panel' => $panel,
+                    'maxContentWidthClass' => $this->resolveMaxContentWidthClass($maxContentWidth),
+                    'hasTopbar' => (bool) ($layoutData['hasTopbar'] ?? true),
+                    'renderHookScopes' => $renderHookScopes,
+                    'layoutData' => $layoutData,
+                ],
                 'componentName' => $pageClass::getComponentName(),
                 'componentProps' => $this->getComponentProps($request),
             ]);

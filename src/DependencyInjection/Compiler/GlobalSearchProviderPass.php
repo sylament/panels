@@ -6,18 +6,22 @@ namespace Sylament\Panels\DependencyInjection\Compiler;
 
 use Sylament\Panels\GlobalSearch\GlobalSearchProviderRegistry;
 use Sylament\Panels\GlobalSearch\Providers\Contracts\GlobalSearchProvider;
+use Sylament\Panels\SylamentPanelsBundle;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\Compiler\ServiceLocatorTagPass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Reference;
 
+/**
+ * @internal
+ */
 final class GlobalSearchProviderPass implements CompilerPassInterface
 {
     public function process(ContainerBuilder $container): void
     {
         $providers = [];
 
-        foreach (array_keys($container->findTaggedServiceIds('sylament.panels.global_search_provider')) as $id) {
+        foreach (array_keys($container->findTaggedServiceIds(SylamentPanelsBundle::GLOBAL_SEARCH_PROVIDER_TAG)) as $id) {
             $definition = $container->findDefinition($id);
 
             if ($definition->isAbstract()) {

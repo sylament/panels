@@ -7,10 +7,12 @@
 {% set guardsActionChanges = this.getPanel.hasUnsavedChangesAlerts %}
 {% set savedDataHash = hasUnsavedDataChangesAlert ? this.savedDataHash : null %}
 
-<div {{ attrs({class: ['sy sy-pa-simple-page', this.getPageClasses]}, attributes.all) }}>
+<div {{ sy_attrs({class: ['sy sy-pa-simple-page', this.getPageClasses]}, attributes.all) }}>
+    {{ sy_render_hook('panels::simple-page.start', scopes: this.getRenderHookScopes) }}
+
     <div class="sy-pa-simple-page-content">
-        {% block header %}
-            {% if heading is filled or hasLogo or subheading is filled %}
+        {% if heading is sy_filled or hasLogo or subheading is sy_filled %}
+            {% block simple_page_header %}
                 <twig:SylamentPanels:SimpleHeader
                     :heading="heading"
                     :subheading="subheading"
@@ -20,19 +22,23 @@
                     :darkModeBrandLogo="panel.getDarkModeBrandLogo"
                     :brandLogoHeight="panel.getBrandLogoHeight"
                 />
-            {% endif %}
-        {% endblock header %}
+            {% endblock simple_page_header %}
+        {% endif %}
 
-        {% block content %}{{ renderSchema('content') }}{% endblock content %}
+        {% block simple_page_content %}{{ sy_render_schema('content') }}{% endblock simple_page_content %}
     </div>
 
     <twig:SylamentActions:Modals />
+
+    {{ sy_render_hook('panels::simple-page.end', scopes: this.getRenderHookScopes) }}
 
     {% if hasUnsavedDataChangesAlert or guardsActionChanges %}
         <div class="sy-pa-unsaved-changes" {{ stimulus_controller('sylament--panels--unsaved-changes', {
             savedHash: savedDataHash ?? '',
             dataModel: hasUnsavedDataChangesAlert ? 'data' : '',
             guardActions: guardsActionChanges,
+            spa: this.getPanel.hasSpaMode,
+            message: 'unsaved_changes_alert.body'|trans(domain: 'sylament-panels'),
         }) }}></div>
     {% endif %}
 </div>

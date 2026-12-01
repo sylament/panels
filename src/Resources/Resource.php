@@ -38,6 +38,7 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Contracts\Service\Attribute\Required;
 use Symfony\Contracts\Translation\TranslatableInterface;
 use Twig\Markup;
+use UnitEnum;
 
 use function Sylament\Support\blank;
 use function Sylament\Support\filled;
@@ -75,9 +76,15 @@ abstract class Resource
 
     protected static ?int $navigationSort = null;
 
-    protected static ?string $navigationGroup = null;
+    protected static string|UnitEnum|null $navigationGroup = null;
+
+    protected static ?string $navigationParentItem = null;
+
+    protected static string|Markup|null $navigationBadgeTooltip = null;
 
     protected static bool $shouldRegisterNavigation = true;
+
+    protected static bool $isDiscovered = true;
 
     protected static ?SubNavigationPosition $subNavigationPosition = null;
 
@@ -382,7 +389,12 @@ abstract class Resource
             return $this->getParentResourceInstance()->getRouteBaseName($panel) . '.' . u($this->getParentRelationshipName())->kebab()->toString();
         }
 
-        return sprintf('sylament.%s.resources.%s', $panel->getId(), str_replace('/', '.', $this->getSlug()));
+        return $panel->generateRouteName('resources.' . str_replace('/', '.', $this->getSlug()));
+    }
+
+    public function getPanel(): Panel
+    {
+        return $this->resolvePanel(null);
     }
 
     /**
@@ -498,11 +510,14 @@ abstract class Resource
 
         return [
             NavigationItem::make($this->getNavigationLabel())
+                ->key(static::class)
                 ->group($this->getNavigationGroup())
+                ->parentItem($this->getNavigationParentItem())
                 ->icon($this->getNavigationIcon())
                 ->activeIcon($this->getActiveNavigationIcon())
                 ->sort($this->getNavigationSort())
                 ->badge($this->getNavigationBadge(), color: $this->getNavigationBadgeColor())
+                ->badgeTooltip($this->getNavigationBadgeTooltip())
                 ->url(fn (UrlGeneratorInterface $urlGenerator): string => $urlGenerator->generate($indexRouteName))
                 ->activeWhen(function (RequestStack $requestStack) use ($routeBaseName): bool {
                     $route = $requestStack->getCurrentRequest()?->attributes->get('_route');
@@ -532,14 +547,49 @@ abstract class Resource
         return static::$navigationSort;
     }
 
-    public function getNavigationGroup(): string|TranslatableInterface|null
+    public function getNavigationGroup(): string|UnitEnum|TranslatableInterface|null
     {
         return static::$navigationGroup;
+    }
+
+    public static function navigationGroup(string|UnitEnum|null $group): void
+    {
+        static::$navigationGroup = $group;
+    }
+
+    public function getNavigationParentItem(): ?string
+    {
+        return static::$navigationParentItem;
+    }
+
+    public static function navigationParentItem(?string $item): void
+    {
+        static::$navigationParentItem = $item;
+    }
+
+    public static function navigationIcon(string|BackedEnum $icon): void
+    {
+        static::$navigationIcon = $icon;
+    }
+
+    public static function navigationLabel(?string $label): void
+    {
+        static::$navigationLabel = $label;
+    }
+
+    public static function navigationSort(?int $sort): void
+    {
+        static::$navigationSort = $sort;
     }
 
     public function getNavigationBadge(): string|TranslatableInterface|null
     {
         return null;
+    }
+
+    public function getNavigationBadgeTooltip(): string|Markup|TranslatableInterface|null
+    {
+        return static::$navigationBadgeTooltip;
     }
 
     /**
@@ -555,26 +605,46 @@ abstract class Resource
         return static::$shouldRegisterNavigation;
     }
 
+    public static function isDiscovered(): bool
+    {
+        return static::$isDiscovered;
+    }
+
+    /**
+     * @internal
+     */
     protected function getUrlGenerator(): UrlGeneratorInterface
     {
         return $this->urlGenerator ?? throw $this->missingServices();
     }
 
+    /**
+     * @internal
+     */
     protected function getCurrentPanel(): CurrentPanel
     {
         return $this->currentPanel ?? throw $this->missingServices();
     }
 
+    /**
+     * @internal
+     */
     protected function getPanels(): PanelRegistry
     {
         return $this->panels ?? throw $this->missingServices();
     }
 
+    /**
+     * @internal
+     */
     protected function getPropertyAccessor(): PropertyAccessor
     {
         return $this->propertyAccessor ?? throw $this->missingServices();
     }
 
+    /**
+     * @internal
+     */
     protected function getAssociationReader(): AssociationReader
     {
         return $this->associationReader ?? throw $this->missingServices();

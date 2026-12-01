@@ -15,16 +15,12 @@ layout:
         open_user_menu:
             label: 'Open user menu'
         sidebar:
+            collapse:
+                label: 'Collapse sidebar'
+            expand:
+                label: 'Expand sidebar'
             toggle:
                 label: 'Toggle sidebar'
-        theme_switcher:
-            dark:
-                label: 'Enable dark theme'
-            label: 'Theme'
-            light:
-                label: 'Enable light theme'
-            system:
-                label: 'Enable system theme'
     logo:
         alt: '{name} logo'
     navigation:
@@ -66,3 +62,5 @@ resources:
             breadcrumb: 'List'
         manage_related_records:
             title: 'Manage {label} {relationship}'
+unsaved_changes_alert:
+    body: 'You have unsaved changes. Are you sure you want to leave this page?'

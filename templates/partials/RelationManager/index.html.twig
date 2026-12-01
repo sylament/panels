@@ -1,11 +1,15 @@
 {% set tabs = this.getCachedTabs %}
 
-<section {{ attrs({class: 'sy sy-pa-relation-manager'}, attributes.all) }}>
+<section {{ sy_attrs({class: 'sy sy-pa-relation-manager'}, attributes.all) }}>
     {% if tabs is not empty %}
-        {{ renderComponent(this.getTabsSchema) }}
+        {% block relation_manager_tabs %}{{ sy_render_component(this.getTabsSchema) }}{% endblock relation_manager_tabs %}
     {% endif %}
 
-    {{ renderTable() }}
+    {{ sy_render_hook('panels::resource.relation-manager.before', scopes: this.getRenderHookScopes) }}
+
+    {% block relation_manager_table %}{{ sy_render_table() }}{% endblock relation_manager_table %}
+
+    {{ sy_render_hook('panels::resource.relation-manager.after', scopes: this.getRenderHookScopes) }}
 
     <twig:SylamentActions:Modals />
 </section>

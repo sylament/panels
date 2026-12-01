@@ -1,4 +1,4 @@
-{% set breadcrumbs = this.getBreadcrumbs|map(crumb => this.translateText(crumb)) %}
+{% set breadcrumbs = this.getPanel.hasBreadcrumbs ? this.getBreadcrumbs|map(crumb => this.translateText(crumb)) : [] %}
 {% set heading = this.getHeading %}
 {% set subheading = this.getSubheading %}
 {% set headerActions = this.getCachedHeaderActions %}
@@ -12,50 +12,56 @@
 {% set savedDataHash = hasUnsavedDataChangesAlert ? this.savedDataHash : null %}
 
 <div
-    {{ attrs({
+    {{ sy_attrs({
         class: ['sy sy-pa-page', this.getPageClasses, {
             'sy-pa-page-has-sub-navigation': subNavigation is not empty,
             ('sy-pa-page-has-sub-navigation-' ~ (subNavigationPosition.value ?? '')): subNavigationPosition is not null,
         }],
     }, attributes.all) }}
 >
+    {{ sy_render_hook('panels::page.start', scopes: this.getRenderHookScopes) }}
+
     <div class="sy-pa-page-header-main-ctn">
-        {% block header %}
-            {% if headerActions is not empty or breadcrumbs is not empty or heading is filled or subheading is filled %}
-                <twig:SylamentPanels:Header :breadcrumbs="breadcrumbs" :heading="heading" :subheading="subheading" :actionsAlignment="headerActionsAlignment">
+        {% block page_header %}
+            {% if headerActions is not empty or breadcrumbs is not empty or heading is sy_filled or subheading is sy_filled %}
+                <twig:SylamentPanels:Header :breadcrumbs="breadcrumbs" :heading="heading" :subheading="subheading" :actionsAlignment="headerActionsAlignment" :renderHookScopes="this.getRenderHookScopes">
                     <twig:block name="actions">
                         {% for action in headerActions %}
-                            {{ renderComponent(action) }}
+                            {{ sy_render_component(action) }}
                         {% endfor %}
                     </twig:block>
                 </twig:SylamentPanels:Header>
             {% endif %}
-        {% endblock header %}
+        {% endblock page_header %}
 
         <div class="sy-pa-page-main">
             {% if subNavigation is not empty %}
-                <twig:SylamentPanels:SubNavigation :navigation="subNavigation" :position="subNavigationPosition" />
+                <twig:SylamentPanels:SubNavigation :navigation="subNavigation" :position="subNavigationPosition" :renderHookScopes="this.getRenderHookScopes" />
             {% endif %}
 
             <div class="sy-pa-page-content">
-                {% block content %}{{ renderSchema('content') }}{% endblock content %}
+                {% block page_content %}{{ sy_render_schema('content') }}{% endblock page_content %}
             </div>
 
             {% if subNavigation is not empty %}
-                <twig:SylamentPanels:SubNavigation :navigation="subNavigation" :position="subNavigationPosition" :end="true" />
+                <twig:SylamentPanels:SubNavigation :navigation="subNavigation" :position="subNavigationPosition" :end="true" :renderHookScopes="this.getRenderHookScopes" />
             {% endif %}
         </div>
 
-        {% block footer %}{% endblock footer %}
+        {% block page_footer %}{% endblock page_footer %}
     </div>
 
     <twig:SylamentActions:Modals />
+
+    {{ sy_render_hook('panels::page.end', scopes: this.getRenderHookScopes) }}
 
     {% if hasUnsavedDataChangesAlert or guardsActionChanges %}
         <div class="sy-pa-unsaved-changes" {{ stimulus_controller('sylament--panels--unsaved-changes', {
             savedHash: savedDataHash ?? '',
             dataModel: hasUnsavedDataChangesAlert ? 'data' : '',
             guardActions: guardsActionChanges,
+            spa: this.getPanel.hasSpaMode,
+            message: 'unsaved_changes_alert.body'|trans(domain: 'sylament-panels'),
         }) }}></div>
     {% endif %}
 </div>

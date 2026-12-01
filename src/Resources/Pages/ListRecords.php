@@ -33,7 +33,7 @@ abstract class ListRecords extends Page implements InteractsWithTable
     }
     use HasTabs;
 
-    protected ?string $template = '@SylamentPanels/partials/Page/table.html.twig';
+    protected string $template = '@SylamentPanels/partials/Page/table.html.twig';
 
     /**
      * @param array<string, string> $parentRecords
@@ -134,6 +134,8 @@ abstract class ListRecords extends Page implements InteractsWithTable
      * The record an action is asked about rides its whole group chain: a hidden
      * or URL arm reading the record through its group otherwise answers for the
      * row the chain last carried.
+     *
+     * @internal
      */
     protected static function stampRecordOnActionChain(Action $action, object $record): Action
     {

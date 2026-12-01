@@ -1,0 +1,28 @@
+<?php
+
+declare(strict_types=1);
+
+namespace {{ namespace }};
+
+use Sylament\Panels\Pages\Dashboard;
+use Sylament\Panels\Panel;
+use Sylament\Panels\PanelProvider;
+use Sylament\Support\Colors\Color;
+
+final class {{ class }} extends PanelProvider
+{
+    public function panel(Panel $panel): Panel
+    {
+        return $panel
+            ->id('{{ id }}')
+            ->path('{{ id }}'){{ default }}
+            ->colors([
+                'primary' => Color::Amber,
+            ])
+            ->discoverResources(in: dirname(__DIR__) . '/Sylament/{{ components_directory }}Resources', for: 'App\Sylament\{{ components_namespace }}Resources')
+            ->discoverPages(in: dirname(__DIR__) . '/Sylament/{{ components_directory }}Pages', for: 'App\Sylament\{{ components_namespace }}Pages')
+            ->pages([
+                Dashboard::class,
+            ]);
+    }
+}

@@ -51,7 +51,7 @@ abstract class ManageRelatedRecords extends Page implements InteractsWithTable
         InteractsWithRelationshipTable::getTableQueryStringIdentifier insteadof HasTable;
     }
 
-    protected ?string $template = '@SylamentPanels/partials/Page/table.html.twig';
+    protected string $template = '@SylamentPanels/partials/Page/table.html.twig';
 
     /**
      * @param array<string, string> $parentRecords
@@ -181,5 +181,10 @@ abstract class ManageRelatedRecords extends Page implements InteractsWithTable
             'sy-pa-resource-' . str_replace('/', '-', $this->getResourceInstance()->getSlug()),
             'sy-pa-resource-record-' . $this->getRecordKey(),
         ];
+    }
+
+    public function managesRelatedRecords(): bool
+    {
+        return true;
     }
 }

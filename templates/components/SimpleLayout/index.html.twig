@@ -1,22 +1,43 @@
 {% props
-    hasTopbar = true,
-    maxContentWidthClass = 'sy-width-lg',
+    panel = null,
 
-    content = markup(block('content') ?? null)
+    content = sy_markup(block('content') ?? null),
+
+    maxContentWidthClass = 'sy-width-lg',
+    hasTopbar = true,
+
+    renderHookScopes = [],
+
+    layoutData = {}
 %}
 
-<div {{ attrs({class: 'sy sy-pa-body sy-pa-simple-layout'}, attributes.all) }}>
+<div {{ sy_attrs({class: 'sy sy-pa-body sy-pa-simple-layout'}, attributes.all) }}>
     {% if hasTopbar %}
-        <a href="#sy-pa-main" class="sy-pa-skip-link">{{ 'layout.skip_to_content.label'|trans(domain: 'sylament-panels') }}</a>
+        <a href="#sy-pa-main" class="sy-pa-skip-link" data-turbo="false">{{ 'layout.skip_to_content.label'|trans(domain: 'sylament-panels') }}</a>
+    {% endif %}
 
-        <div class="sy-pa-simple-layout-header">
-            <twig:SylamentPanels:UserMenu />
-        </div>
+    {{ sy_render_hook('panels::simple-layout.start', scopes: renderHookScopes) }}
+
+    {% if hasTopbar %}
+        {% block simple_layout_header %}
+            <div class="sy-pa-simple-layout-header">
+                <twig:SylamentPanels:UserMenu
+                    :hasThemeSwitcher="panel ? (panel.hasDarkMode and not panel.isDarkModeForced and panel.hasThemeSwitcher) : true"
+                    :defaultThemeMode="panel ? panel.getDefaultThemeMode.value : 'system'"
+                />
+            </div>
+        {% endblock simple_layout_header %}
     {% endif %}
 
     <div class="sy-pa-simple-main-ctn">
-        <main {{ attrs({id: 'sy-pa-main', class: ['sy-pa-simple-main', maxContentWidthClass]}) }}>
-            {{ content }}
-        </main>
+        {% block simple_layout_content %}
+            <main {{ sy_attrs({id: 'sy-pa-main', class: ['sy-pa-simple-main', maxContentWidthClass]}) }}>
+                {{ content }}
+            </main>
+        {% endblock simple_layout_content %}
     </div>
+
+    {{ sy_render_hook('panels::footer', scopes: renderHookScopes) }}
+
+    {{ sy_render_hook('panels::simple-layout.end', scopes: renderHookScopes) }}
 </div>

@@ -19,6 +19,13 @@ class PanelRegistry
      */
     private array $providerClasses = [];
 
+    private bool $building = false;
+
+    /**
+     * @var class-string<PanelProvider>|null
+     */
+    private ?string $buildingProvider = null;
+
     /**
      * @param iterable<PanelProvider> $providers
      */
@@ -36,26 +43,51 @@ class PanelRegistry
             return $this->panels;
         }
 
+        if ($this->building) {
+            throw new LogicException(sprintf(
+                "The panels were asked for while %s builds a panel, so none exists yet: a provider's panel() and a plugin's register() it runs must not read the panels, as Resource::getPanel(), Resource::getUrl() without a panel, Page::getPanel() and CurrentPanel::get() do. Use the Panel that panel() or register() receives instead.",
+                $this->buildingProvider !== null ? $this->buildingProvider . '::panel()' : 'a panel provider',
+            ));
+        }
+
         $panels = [];
+        $this->building = true;
 
-        foreach ($this->providers as $provider) {
-            $panel = $provider->panel(Panel::make());
-            $id = $panel->getId();
+        try {
+            foreach ($this->providers as $provider) {
+                $this->buildingProvider = $provider::class;
+                $panel = $provider->panel(Panel::make());
+                $id = $panel->getId();
 
-            if (isset($panels[$id])) {
-                throw new LogicException(sprintf(
-                    'Panel "%s" is registered by both %s and %s.',
-                    $id,
-                    $this->providerClasses[$id],
-                    $provider::class,
-                ));
+                if (isset($panels[$id])) {
+                    throw new LogicException(sprintf(
+                        'Panel "%s" is registered by both %s and %s.',
+                        $id,
+                        $this->providerClasses[$id],
+                        $provider::class,
+                    ));
+                }
+
+                $panels[$id] = $panel;
+                $this->providerClasses[$id] = $provider::class;
+                $this->buildingProvider = null;
             }
-
-            $panels[$id] = $panel;
-            $this->providerClasses[$id] = $provider::class;
+        } finally {
+            $this->building = false;
+            $this->buildingProvider = null;
         }
 
         return $this->panels = $panels;
+    }
+
+    /**
+     * Whether a provider's `panel()` is running, so a reader of the current panel answers for no panel instead of reaching `all()`'s re-entry guard.
+     *
+     * @internal
+     */
+    public function isBuilding(): bool
+    {
+        return $this->building;
     }
 
     public function get(?string $id): ?Panel

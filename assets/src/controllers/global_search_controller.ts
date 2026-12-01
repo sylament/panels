@@ -1,7 +1,6 @@
 import { Controller } from "@hotwired/stimulus";
+import { resolveLiveHost } from "@sylament/support";
 import type { Component } from "@symfony/ux-live-component";
-
-import { resolveLiveHost } from "../utils/live_host.js";
 
 const APPLE_PLATFORM = /Mac|iPhone|iPad|iPod/;
 const OPEN_MODAL_SELECTOR = 'dialog:modal, [aria-modal="true"]';
@@ -82,7 +81,18 @@ export default class extends Controller<HTMLElement> {
     document.addEventListener("pointerdown", this.#onPointerDown);
 
     const generation = ++this.#generation;
-    const component = await resolveLiveHost(this.element);
+    let component: Component;
+
+    try {
+      component = await resolveLiveHost(this.element);
+    } catch (error) {
+      // A root Turbo removed before its live controller connected rejects here; only a root still connected fails.
+      if (generation !== this.#generation) {
+        return;
+      }
+
+      throw error;
+    }
 
     if (generation !== this.#generation) {
       return;

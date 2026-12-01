@@ -1,51 +1,105 @@
+{%- set hasSpaMode = panel.hasSpaMode -%}
+
 <!DOCTYPE html>
-<html lang="en">
+<html {{ sy_attrs(htmlAttributes) }}>
     <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>{% block title %}{{ pageTitle }}{% if panel.getBrandName %} — {{ panel.getBrandName }}{% endif %}{% endblock title %}</title>
+        {% block document_head %}
+            {{ sy_render_hook('panels::head.start', scopes: renderHookScopes) }}
 
-        <script>
-            (() => {
-                let theme = null;
-                try { theme = window.localStorage.getItem('sylament.theme'); } catch {}
-                if (theme === 'dark' || (theme !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
-                    document.documentElement.classList.add('dark');
-                }
-            })();
-        </script>
+            <meta charset="UTF-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            {% set favicon = panel.getFavicon %}
+            {% if favicon %}
+                <link rel="icon" href="{{ favicon starts with 'data:' ? favicon : asset(favicon) }}">
+            {% endif %}
+            <meta name="sylament-panel" content="{{ panel.getId }}" data-turbo-track="reload">
+            {% guard function csp_nonce %}
+                <meta name="csp-nonce" nonce="{{ csp_nonce('style') }}">
+            {% endguard %}
+            {% if not (hasSpaMode and panel.hasSpaPrefetching) %}
+                <meta name="turbo-prefetch" content="false">
+            {% endif %}
+            <title>{% block document_title %}{{ pageTitle }}{% if panel.getBrandName %} — {{ panel.getBrandName }}{% endif %}{% endblock document_title %}</title>
 
-        {% block stylesheets %}
-            {{ sylamentStyles() }}
-        {% endblock stylesheets %}
+            {{ include('@SylamentSupport/partials/ThemeScript/index.html.twig', {
+                defaultMode: panel.getDefaultThemeMode.value,
+                isEnabled: panel.hasDarkMode,
+                isForced: panel.isDarkModeForced,
+            }, withContext: false) }}
 
-        {% block javascripts %}
-            {% block importmap %}{{ importmap('app') }}{% endblock importmap %}
-        {% endblock javascripts %}
+            {{ include('@SylamentPanels/partials/SidebarScript/index.html.twig', {
+                isCollapsible: panel.getLayoutVariant.hasCollapsibleSidebar,
+            }, withContext: false) }}
+
+            {{ sy_render_hook('panels::styles.before', scopes: renderHookScopes) }}
+
+            {% block document_stylesheets %}
+                {% set styleNonce = null %}
+                {% guard function csp_nonce %}
+                    {% set styleNonce = csp_nonce('style') %}
+                {% endguard %}
+
+                {{ sylament_styles(theme: panel.getTheme, nonce: styleNonce, attributes: {'data-turbo-track': 'reload'}, assets: panel.getAssets) }}
+
+                {% for preload in [...panel.getFontPreload, ...panel.getMonoFontPreload, ...panel.getSerifFontPreload] %}
+                    <link rel="preload" href="{{ asset(preload) }}" as="font" type="font/woff2" crossorigin>
+                {% endfor %}
+
+                {{ panel.getFontHtml }}
+                {{ panel.getMonoFontHtml }}
+                {{ panel.getSerifFontHtml }}
+
+                <style {{ sy_attrs({nonce: styleNonce, 'data-turbo-track': 'reload'}) }}>
+                    @layer theme {
+                        :root {
+                            --sy-sidebar-width: {{ panel.getSidebarWidth }};
+                            --sy-sidebar-collapsed-width: {{ panel.getCollapsedSidebarWidth }};
+                            {% if panel.hasCustomFontFamily %}
+                                --sy-font: '{{ panel.getFontFamily|e('css') }}', ui-sans-serif, system-ui, sans-serif;
+                            {% endif %}
+                            {% if panel.hasCustomMonoFontFamily %}
+                                --sy-font-mono: '{{ panel.getMonoFontFamily|e('css') }}', ui-monospace, monospace;
+                            {% endif %}
+                            {% if panel.hasCustomSerifFontFamily %}
+                                --sy-font-serif: '{{ panel.getSerifFontFamily|e('css') }}', ui-serif, serif;
+                            {% endif %}
+                        }
+                    }
+                </style>
+            {% endblock document_stylesheets %}
+
+            {{ sy_render_hook('panels::styles.after', scopes: renderHookScopes) }}
+
+            {{ sy_render_hook('panels::scripts.before', scopes: renderHookScopes) }}
+
+            {% block document_javascripts %}
+                {% block document_importmap %}
+                    {% guard function csp_nonce %}
+                        {{ importmap(panel.getImportmapEntrypoints, {nonce: csp_nonce('script')}) }}
+                    {% else %}
+                        {{ importmap(panel.getImportmapEntrypoints) }}
+                    {% endguard %}
+                {% endblock document_importmap %}
+            {% endblock document_javascripts %}
+
+            {{ sy_render_hook('panels::scripts.after', scopes: renderHookScopes) }}
+
+            {{ sy_render_hook('panels::head.end', scopes: renderHookScopes) }}
+        {% endblock document_head %}
     </head>
-    <body {{ attrs({class: 'sy'}, bodyAttributes) }}>
-        {% if layout == 'SylamentPanels:SimpleLayout' %}
-            <twig:SylamentPanels:SimpleLayout :hasTopbar="hasTopbar" :maxContentWidthClass="maxContentWidthClass">
-                <twig:block name="content">
-                    {{ component(componentName, componentProps) }}
-                </twig:block>
-            </twig:SylamentPanels:SimpleLayout>
-        {% else %}
-            <twig:SylamentPanels:Layout
-                :navigation="panel.getNavigation"
-                :brandName="panel.getBrandName"
-                :brandLogo="panel.getBrandLogo"
-                :darkModeBrandLogo="panel.getDarkModeBrandLogo"
-                :brandLogoHeight="panel.getBrandLogoHeight"
-                :hasGlobalSearch="panel.isGlobalSearchEnabled"
-                :maxContentWidthClass="maxContentWidthClass"
-            >
-                <twig:block name="content">
-                    {{ component(componentName, componentProps) }}
-                </twig:block>
-            </twig:SylamentPanels:Layout>
-        {% endif %}
+    <body {{ sy_attrs({class: 'sy sy-panel-' ~ panel.getId}, bodyAttributes, stimulus_controller('sylament--panels--spa', {enabled: hasSpaMode, urlExceptions: panel.getSpaUrlExceptions})) }}>
+        {% block document_body %}
+            {{ sy_render_hook('panels::body.start', scopes: renderHookScopes) }}
 
-        <twig:SylamentNotifications:Notifications />
+            <twig:component :is="layout" {{ ...layoutProps }}>
+                <twig:block name="content">
+                    {{ component(componentName, componentProps) }}
+                </twig:block>
+            </twig:component>
+
+            <twig:SylamentNotifications:Notifications />
+
+            {{ sy_render_hook('panels::body.end', scopes: renderHookScopes) }}
+        {% endblock document_body %}
     </body>
 </html>

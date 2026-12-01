@@ -1,5 +1,5 @@
 import { Controller } from "@hotwired/stimulus";
-import { resolveLiveHost } from "../utils/live_host.js";
+import { resolveLiveHost } from "@sylament/support";
 const APPLE_PLATFORM = /Mac|iPhone|iPad|iPod/;
 const OPEN_MODAL_SELECTOR = 'dialog:modal, [aria-modal="true"]';
 const FOCUSABLE_RESULT_SELECTOR = "a[href], button:not([disabled])";
@@ -55,7 +55,15 @@ class global_search_controller_default extends Controller {
     document.addEventListener("keydown", this.#onKeydown);
     document.addEventListener("pointerdown", this.#onPointerDown);
     const generation = ++this.#generation;
-    const component = await resolveLiveHost(this.element);
+    let component;
+    try {
+      component = await resolveLiveHost(this.element);
+    } catch (error) {
+      if (generation !== this.#generation) {
+        return;
+      }
+      throw error;
+    }
     if (generation !== this.#generation) {
       return;
     }

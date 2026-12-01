@@ -13,11 +13,13 @@ use Sylament\Actions\Contracts\InteractsWithActions;
 use Sylament\Actions\CreateAction;
 use Sylament\Actions\EditAction;
 use Sylament\Actions\ViewAction;
+use Sylament\Panels\Concerns\BelongsToPanel;
 use Sylament\Panels\Resources\Concerns\InteractsWithRelationshipTable;
 use Sylament\Panels\Resources\Pages\Page;
 use Sylament\Panels\Resources\ResourceRegistry;
 use Sylament\Schemas\Components\Tabs\Tab;
 use Sylament\Schemas\Concerns\HasSchemas;
+use Sylament\Schemas\Contracts\HasRenderHookScopes;
 use Sylament\Schemas\Contracts\InteractsWithSchemas;
 use Sylament\Schemas\State\Relationship;
 use Sylament\Support\Concerns\HasTranslator;
@@ -40,8 +42,9 @@ use function Sylament\Support\blank;
  * actions open. It is mounted by an embed on the owning page's content schema,
  * never routed to.
  */
-abstract class RelationManager implements InteractsWithActions, InteractsWithSchemas, InteractsWithTable
+abstract class RelationManager implements HasRenderHookScopes, InteractsWithActions, InteractsWithSchemas, InteractsWithTable
 {
+    use BelongsToPanel;
     use DefaultActionTrait;
     use HasActions;
     use HasSchemas;
@@ -195,6 +198,17 @@ abstract class RelationManager implements InteractsWithActions, InteractsWithSch
     {
         return $this->pageClass
             ?? throw new LogicException(sprintf('The relation manager [%s] carries no page class — mount it with the class of the page that embeds it.', static::class));
+    }
+
+    /**
+     * @return array<string>
+     */
+    public function getRenderHookScopes(): array
+    {
+        return [
+            static::class,
+            $this->getPageClass(),
+        ];
     }
 
     public function getOwnerRecord(): object

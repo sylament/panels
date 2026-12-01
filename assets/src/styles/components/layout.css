@@ -1,8 +1,7 @@
 .sy-pa-body {
     @apply font-(family-name:--sy-font) flex min-h-dvh flex-col bg-gray-50 font-normal text-gray-950 antialiased dark:bg-gray-950 dark:text-white;
     /* `font-sans` inside the panel means the panel's face, not Tailwind's default stack. */
-    --font-sans: var(--sy-font);
-    --sy-sidebar-width: 18rem;
+    --_sy-font-sans: var(--sy-font);
 }
 
 .sy-pa-layout {
@@ -47,6 +46,28 @@
     &.sy-width-screen { @apply fixed inset-0; }
 }
 
+/* Without a topbar, the drawer's hamburger floats above the page below lg, and a fully collapsed sidebar's expand button
+   takes its place at lg. */
+.sy-pa-layout-sidebar-toggle-btn-ctn {
+    @apply flex ps-5 pt-5 lg:hidden;
+
+    & .sy-pa-layout-expand-sidebar-btn {
+        @apply hidden;
+    }
+}
+
+.sy-pa-sidebar-collapsed .sy-pa-body-has-sidebar-fully-collapsible-on-desktop .sy-pa-layout-sidebar-toggle-btn-ctn {
+    @apply lg:flex;
+
+    & .sy-pa-layout-sidebar-toggle-btn {
+        @apply lg:hidden;
+    }
+
+    & .sy-pa-layout-expand-sidebar-btn {
+        @apply lg:flex;
+    }
+}
+
 .sy-pa-skip-link {
     @apply sr-only;
 
@@ -60,7 +81,7 @@
 }
 
 .sy-pa-simple-layout-header {
-    @apply absolute end-0 top-0 flex h-16 items-center gap-x-4 pe-4 md:pe-6 lg:pe-8;
+    @apply absolute end-0 top-0 flex h-(--sy-topbar-height) items-center gap-x-4 pe-4 md:pe-6 lg:pe-8;
 }
 
 .sy-pa-simple-main-ctn {

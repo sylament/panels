@@ -15,6 +15,7 @@ use Sylament\Panels\PanelRegistry;
 use Sylament\Panels\Resources\Pages\Page as ResourcePage;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Contracts\Service\Attribute\Required;
+use UnitEnum;
 
 use function Sylament\Support\filled;
 
@@ -23,9 +24,9 @@ trait HasSubNavigation
     protected static ?SubNavigationPosition $subNavigationPosition = null;
 
     /**
-     * @var array<NavigationGroup>|null
+     * @var array<NavigationGroup>
      */
-    private ?array $cachedSubNavigation = null;
+    protected array $cachedSubNavigation;
 
     private ?CurrentPanel $currentPanel = null;
 
@@ -59,7 +60,7 @@ trait HasSubNavigation
      */
     public function getCachedSubNavigation(): array
     {
-        if ($this->cachedSubNavigation !== null) {
+        if (isset($this->cachedSubNavigation)) {
             return $this->cachedSubNavigation;
         }
 
@@ -72,7 +73,7 @@ trait HasSubNavigation
                 $label = $entry->getLabel();
 
                 if (filled($label)) {
-                    $groups[$label] = $entry;
+                    $groups[(string) $label] = $entry;
 
                     continue;
                 }
@@ -94,22 +95,34 @@ trait HasSubNavigation
                 continue;
             }
 
-            $groups[$group] ??= NavigationGroup::make()->label($group);
-            $groups[$group]->items([...$groups[$group]->getItems(), $item]);
+            $groupKey = $group instanceof UnitEnum ? $group->name : $group;
+
+            $groups[$groupKey] ??= $group instanceof UnitEnum ? NavigationGroup::fromEnum($group) : NavigationGroup::make()->label($group);
+            $groups[$groupKey]->items([...$groups[$groupKey]->getItems(), $item]);
         }
 
         foreach ($groups as $group) {
             $group
-                ->items($this->sortVisibleNavigationItems($group->getItems()))
+                ->items($this->processParentNavigationItems($this->sortVisibleNavigationItems($group->getItems())))
                 ->collapsible(false);
         }
 
-        $ungroupedItems = $this->sortVisibleNavigationItems($ungroupedItems);
+        $ungroupedItems = $this->processParentNavigationItems($this->sortVisibleNavigationItems($ungroupedItems));
 
         return $this->cachedSubNavigation = [
             ...($ungroupedItems === [] ? [] : [NavigationGroup::make()->items($ungroupedItems)->collapsible(false)]),
             ...array_values($groups),
         ];
+    }
+
+    /**
+     * @param array<NavigationItem> $items
+     *
+     * @return array<NavigationItem>
+     */
+    protected function processParentNavigationItems(array $items): array
+    {
+        return NavigationItem::nestUnderParentItems($items);
     }
 
     /**
@@ -146,10 +159,13 @@ trait HasSubNavigation
             }
 
             $items[] = NavigationItem::make($component::getNavigationLabel())
+                ->key($component)
                 ->group($component::getNavigationGroup())
+                ->parentItem($component::getNavigationParentItem())
                 ->icon($component::getNavigationIcon())
                 ->sort($component::getNavigationSort())
                 ->badge($component::getNavigationBadge(), color: $component::getNavigationBadgeColor())
+                ->badgeTooltip($component::getNavigationBadgeTooltip())
                 ->url($this->generatePageNavigationUrl($component))
                 ->activeWhen(fn (): bool => $component === static::class);
         }

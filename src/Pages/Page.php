@@ -11,12 +11,14 @@ use ReflectionClass;
 use Sylament\Actions\Action;
 use Sylament\Actions\Concerns\HasActions;
 use Sylament\Actions\Contracts\InteractsWithActions;
+use Sylament\Panels\Concerns\BelongsToPanel;
 use Sylament\Panels\Navigation\NavigationItem;
 use Sylament\Panels\Pages\Concerns\HasSubNavigation;
 use Sylament\Panels\Pages\Concerns\InteractsWithFormActions;
 use Sylament\Panels\Pages\Concerns\InteractsWithHeaderActions;
 use Sylament\Panels\Panel;
 use Sylament\Schemas\Concerns\HasSchemas;
+use Sylament\Schemas\Contracts\HasRenderHookScopes;
 use Sylament\Schemas\Contracts\InteractsWithSchemas;
 use Sylament\Schemas\Schema;
 use Sylament\Support\Concerns\HasTranslator;
@@ -24,18 +26,17 @@ use Sylament\Support\Enums\Width;
 use Sylament\Support\Exceptions\Halt;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
-use Symfony\Contracts\Service\Attribute\Required;
 use Symfony\Contracts\Translation\TranslatableInterface;
 use Symfony\UX\LiveComponent\Attribute\LiveListener;
-use Symfony\UX\LiveComponent\Attribute\LiveProp;
-use Symfony\UX\LiveComponent\Attribute\PostHydrate;
 use Symfony\UX\LiveComponent\DefaultActionTrait;
 use Twig\Markup;
+use UnitEnum;
 
 use function Symfony\Component\String\u;
 
-abstract class Page implements InteractsWithActions, InteractsWithSchemas
+abstract class Page implements HasRenderHookScopes, InteractsWithActions, InteractsWithSchemas
 {
+    use BelongsToPanel;
     use DefaultActionTrait;
     /*
      * The alias stays ungrouped with the trait it renames: Rector splits a
@@ -57,7 +58,7 @@ abstract class Page implements InteractsWithActions, InteractsWithSchemas
      */
     public const string LAYOUT = 'SylamentPanels:Layout';
 
-    protected static ?string $layout = null;
+    protected static string $layout = self::LAYOUT;
 
     protected static ?string $title = null;
 
@@ -71,55 +72,23 @@ abstract class Page implements InteractsWithActions, InteractsWithSchemas
 
     protected static ?int $navigationSort = null;
 
-    protected static ?string $navigationGroup = null;
+    protected static string|UnitEnum|null $navigationGroup = null;
+
+    protected static ?string $navigationParentItem = null;
+
+    protected static string|Markup|null $navigationBadgeTooltip = null;
 
     protected static bool $shouldRegisterNavigation = true;
 
-    protected ?string $template = null;
+    protected static bool $isDiscovered = true;
+
+    protected string $template = '@SylamentPanels/partials/Page/index.html.twig';
 
     protected ?string $heading = null;
 
     protected ?string $subheading = null;
 
     protected Width|string|null $maxContentWidth = null;
-
-    /**
-     * The panel this page was opened in. A live request reaches ux's own route,
-     * which carries no `_sylament_panel` default, so the prop restores it —
-     * without it every URL a re-render mints, from the trail to a record link,
-     * would answer for the *default* panel. Minted by the getter dehydration
-     * reads rather than in a mount, because a page's mount signature is the
-     * page's own.
-     */
-    #[LiveProp]
-    public ?string $panelId = null;
-
-    private ?RequestStack $requests = null;
-
-    #[Required]
-    public function setRequestStack(RequestStack $requests): void
-    {
-        $this->requests = $requests;
-    }
-
-    public function getPanelId(): ?string
-    {
-        return $this->panelId ??= $this->currentPanel?->get()?->getId();
-    }
-
-    /**
-     * Above actions' re-resolution of a mounted action at 10: every URL minted
-     * there has to answer for this panel rather than the default one.
-     */
-    #[PostHydrate(priority: 20)]
-    public function stampPanelRequestAttribute(): void
-    {
-        if ($this->panelId === null) {
-            return;
-        }
-
-        $this->requests?->getCurrentRequest()?->attributes->set('_sylament_panel', $this->panelId);
-    }
 
     public function getPanel(): Panel
     {
@@ -130,7 +99,7 @@ abstract class Page implements InteractsWithActions, InteractsWithSchemas
 
     public function getLayout(): string
     {
-        return static::$layout ?? self::LAYOUT;
+        return static::$layout;
     }
 
     /**
@@ -166,6 +135,24 @@ abstract class Page implements InteractsWithActions, InteractsWithSchemas
     public function getExtraBodyAttributes(): array
     {
         return [];
+    }
+
+    /**
+     * The attributes the document's `<html>` carries beside its `lang`, which a value here replaces.
+     *
+     * @return array<string, scalar>
+     */
+    public function getExtraHtmlAttributes(): array
+    {
+        return [];
+    }
+
+    /**
+     * @return array<string>
+     */
+    public function getRenderHookScopes(): array
+    {
+        return [static::class];
     }
 
     /**
@@ -248,7 +235,7 @@ abstract class Page implements InteractsWithActions, InteractsWithSchemas
 
     public function getTemplate(): string
     {
-        return $this->template ?? '@SylamentPanels/partials/Page/index.html.twig';
+        return $this->template;
     }
 
     public static function getSlug(): string
@@ -263,7 +250,7 @@ abstract class Page implements InteractsWithActions, InteractsWithSchemas
 
     public static function getRouteName(Panel $panel): string
     {
-        return sprintf('sylament.%s.pages.%s', $panel->getId(), str_replace('/', '.', static::getSlug()));
+        return $panel->generateRouteName('pages.' . str_replace('/', '.', static::getSlug()));
     }
 
     public static function getComponentName(): string
@@ -291,9 +278,39 @@ abstract class Page implements InteractsWithActions, InteractsWithSchemas
         return static::$navigationSort;
     }
 
-    public static function getNavigationGroup(): string|TranslatableInterface|null
+    public static function getNavigationGroup(): string|UnitEnum|TranslatableInterface|null
     {
         return static::$navigationGroup;
+    }
+
+    public static function navigationGroup(string|UnitEnum|null $group): void
+    {
+        static::$navigationGroup = $group;
+    }
+
+    public static function getNavigationParentItem(): ?string
+    {
+        return static::$navigationParentItem;
+    }
+
+    public static function navigationParentItem(?string $item): void
+    {
+        static::$navigationParentItem = $item;
+    }
+
+    public static function navigationIcon(string|BackedEnum $icon): void
+    {
+        static::$navigationIcon = $icon;
+    }
+
+    public static function navigationLabel(?string $label): void
+    {
+        static::$navigationLabel = $label;
+    }
+
+    public static function navigationSort(?int $sort): void
+    {
+        static::$navigationSort = $sort;
     }
 
     public static function shouldRegisterNavigation(): bool
@@ -301,9 +318,19 @@ abstract class Page implements InteractsWithActions, InteractsWithSchemas
         return static::$shouldRegisterNavigation;
     }
 
+    public static function isDiscovered(): bool
+    {
+        return static::$isDiscovered;
+    }
+
     public static function getNavigationBadge(): string|TranslatableInterface|null
     {
         return null;
+    }
+
+    public static function getNavigationBadgeTooltip(): string|Markup|TranslatableInterface|null
+    {
+        return static::$navigationBadgeTooltip;
     }
 
     /**
@@ -323,16 +350,22 @@ abstract class Page implements InteractsWithActions, InteractsWithSchemas
 
         return [
             NavigationItem::make(static::getNavigationLabel())
+                ->key(static::class)
                 ->group(static::getNavigationGroup())
+                ->parentItem(static::getNavigationParentItem())
                 ->icon(static::getNavigationIcon())
                 ->activeIcon(static::getActiveNavigationIcon())
                 ->sort(static::getNavigationSort())
                 ->badge(static::getNavigationBadge(), color: static::getNavigationBadgeColor())
+                ->badgeTooltip(static::getNavigationBadgeTooltip())
                 ->url(fn (UrlGeneratorInterface $urlGenerator): string => $urlGenerator->generate($routeName))
                 ->activeWhen(fn (RequestStack $requestStack): bool => $requestStack->getCurrentRequest()?->attributes->get('_route') === $routeName),
         ];
     }
 
+    /**
+     * @internal
+     */
     protected static function getHumanizedClassBasename(): string
     {
         return u(new ReflectionClass(static::class)->getShortName())->kebab()->replace('-', ' ')->title(allWords: true)->toString();

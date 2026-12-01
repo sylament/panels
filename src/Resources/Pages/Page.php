@@ -37,6 +37,8 @@ abstract class Page extends BasePage
 
     protected static ?string $breadcrumb = null;
 
+    protected static bool $isDiscovered = false;
+
     private ?ResourceRegistry $resourceRegistry = null;
 
     #[Required]
@@ -51,6 +53,17 @@ abstract class Page extends BasePage
     public static function getResource(): string
     {
         return static::$resource;
+    }
+
+    /**
+     * @return array<string>
+     */
+    public function getRenderHookScopes(): array
+    {
+        return [
+            ...parent::getRenderHookScopes(),
+            static::getResource(),
+        ];
     }
 
     public static function route(string $path): PageRegistration
@@ -132,6 +145,8 @@ abstract class Page extends BasePage
      * A string key is the crumb's URL and renders as a link; an int key renders
      * as plain text, which is what a URL the trail already spends becomes.
      *
+     * @internal
+     *
      * @param array<int|string, string|Markup|TranslatableInterface> $breadcrumbs
      *
      * @return array<int|string, string|Markup|TranslatableInterface>
@@ -152,6 +167,8 @@ abstract class Page extends BasePage
     /**
      * Where a record crumb points: the resource's view page, else its edit page,
      * else nowhere — Filament's arms with the authorization checks left out.
+     *
+     * @internal
      *
      * @param array<string, string> $parameters the ancestor keys above the record
      */
@@ -271,7 +288,9 @@ abstract class Page extends BasePage
 
         return [
             NavigationItem::make($pageClass::getNavigationLabel())
+                ->key($pageClass)
                 ->group($pageClass::getNavigationGroup())
+                ->parentItem($pageClass::getNavigationParentItem())
                 ->icon($pageClass::getNavigationIcon())
                 ->activeIcon($pageClass::getActiveNavigationIcon())
                 ->sort($pageClass::getNavigationSort())
