@@ -16,25 +16,31 @@ use Sylament\Actions\ViewAction;
 use Sylament\Panels\Concerns\BelongsToPanel;
 use Sylament\Panels\Resources\Concerns\InteractsWithRelationshipTable;
 use Sylament\Panels\Resources\Pages\Page;
+use Sylament\Panels\Resources\RelationManagers\Concerns\CanAuthorizeAccess;
 use Sylament\Panels\Resources\ResourceRegistry;
 use Sylament\Schemas\Components\Tabs\Tab;
 use Sylament\Schemas\Concerns\HasSchemas;
 use Sylament\Schemas\Contracts\HasRenderHookScopes;
 use Sylament\Schemas\Contracts\InteractsWithSchemas;
+use Sylament\Schemas\Schema;
 use Sylament\Schemas\State\Relationship;
 use Sylament\Support\Concerns\HasTranslator;
 use Sylament\Support\Enums\IconPosition;
 use Sylament\Tables\Concerns\HasTable;
 use Sylament\Tables\Contracts\InteractsWithTable;
 use Sylament\Tables\Table;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Contracts\Service\Attribute\Required;
 use Symfony\Contracts\Translation\TranslatableInterface;
 use Symfony\UX\LiveComponent\Attribute\LiveProp;
 use Symfony\UX\LiveComponent\DefaultActionTrait;
+use Symfony\UX\LiveComponent\Metadata\UrlMapping;
+use Symfony\UX\TwigComponent\Attribute\PostMount;
 use Twig\Markup;
 
 use function Sylament\Support\blank;
+use function Sylament\Support\filled;
 
 /**
  * One owner record's association, as a live component of its own: a table
@@ -45,6 +51,7 @@ use function Sylament\Support\blank;
 abstract class RelationManager implements HasRenderHookScopes, InteractsWithActions, InteractsWithSchemas, InteractsWithTable
 {
     use BelongsToPanel;
+    use CanAuthorizeAccess;
     use DefaultActionTrait;
     use HasActions;
     use HasSchemas;
@@ -115,7 +122,7 @@ abstract class RelationManager implements HasRenderHookScopes, InteractsWithActi
 
     public static function getTitle(object $ownerRecord, string $pageClass): string|TranslatableInterface
     {
-        return static::$title ?? static::getHumanizedRelationshipName();
+        return static::$title ?? (filled(static::$relationshipTitle) ? static::$relationshipTitle : static::getHumanizedRelationshipName());
     }
 
     public static function getIcon(object $ownerRecord, string $pageClass): string|BackedEnum|Markup|null
@@ -242,7 +249,8 @@ abstract class RelationManager implements HasRenderHookScopes, InteractsWithActi
     public function getDefaultActionSchemaResolver(Action $action): ?Closure
     {
         return match (true) {
-            $action instanceof CreateAction, $action instanceof EditAction, $action instanceof ViewAction => $this->form(...),
+            $action instanceof CreateAction, $action instanceof EditAction => $this->form(...),
+            $action instanceof ViewAction => fn(Schema $schema): Schema => $this->infolist($this->form($schema)),
             default => null,
         };
     }
@@ -268,12 +276,54 @@ abstract class RelationManager implements HasRenderHookScopes, InteractsWithActi
         return 'form';
     }
 
+    /**
+     * The page of the browser's URL, for a manager a live request mounts: UX's client sends that URL in `X-Live-Url`.
+     *
+     * @internal
+     */
+    #[PostMount]
+    public function seedTablePageFromLiveUrl(): void
+    {
+        $request = $this->getBelongingPanelRequests()->getMainRequest();
+        $mapping = $this->getTableUrlMapping('page');
+
+        if (! $mapping instanceof UrlMapping) {
+            return;
+        }
+
+        $parameter = $mapping->as ?? 'tablePage';
+
+        if (! $request instanceof Request || ! $request->attributes->has('_live_component') || $request->query->has($parameter)) {
+            return;
+        }
+
+        parse_str((string) parse_url((string) $request->headers->get('X-Live-Url'), PHP_URL_QUERY), $query);
+        $page = $query[$parameter] ?? null;
+
+        if (is_string($page) && ctype_digit($page)) {
+            $this->tablePage = (int) $page;
+        }
+    }
+
+    protected function getTableUrlMapping(string $prop): ?UrlMapping
+    {
+        return $prop === 'page' ? new UrlMapping(as: $this->getTablePageUrlParameter()) : null;
+    }
+
     protected function makeTable(): Table
     {
         return $this->makeBaseRelationshipTable()
             ->heading(fn(): string|TranslatableInterface => static::getTitle($this->getOwnerRecord(), $this->getPageClass()));
     }
 
+    private function getTablePageUrlParameter(): string
+    {
+        return $this->getTableQueryStringIdentifier() . 'Page';
+    }
+
+    /**
+     * @internal the registry the resource tier reaches its siblings through
+     */
     protected function getResourceRegistry(): ResourceRegistry
     {
         return $this->resourceRegistry

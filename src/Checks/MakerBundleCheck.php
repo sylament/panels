@@ -11,10 +11,15 @@ use Symfony\Bundle\MakerBundle\MakerBundle;
  */
 class MakerBundleCheck implements Check
 {
+    public function getSubject(): string
+    {
+        return 'symfony/maker-bundle';
+    }
+
     public function check(CheckContext $context): iterable
     {
-        // MakerBundle's recipe registers it for dev only, so a prod run would report the advice as a gap.
-        if ((! $context->isDebug()) || in_array(MakerBundle::class, $context->getBundles(), true)) {
+        // MakerBundle's recipe registers it for dev only, so a test or prod kernel, in debug or not, would report the advice as a gap.
+        if (($context->getEnvironment() !== 'dev') || in_array(MakerBundle::class, $context->getBundles(), true)) {
             return;
         }
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Sylament\Panels\Resources\Pages\Concerns;
 
+use LogicException;
 use Sylament\Panels\Navigation\NavigationGroup;
 use Sylament\Panels\Navigation\NavigationItem;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -11,7 +12,6 @@ use Symfony\Contracts\Translation\TranslatableInterface;
 use Symfony\UX\LiveComponent\Attribute\LiveProp;
 use Twig\Markup;
 
-use function Sylament\Support\blank;
 use function Sylament\Support\filled;
 
 /**
@@ -79,8 +79,8 @@ trait InteractsWithRecord
 
         $key = $this->record;
 
-        if (blank($key)) {
-            throw new NotFoundHttpException(sprintf('The page [%s] carries no record key to resolve.', static::class));
+        if ($key === null) {
+            throw new LogicException(sprintf('The page [%s] has no record yet: it is read before it mounts (the document title, body attributes and layout are), so read the record there through getRecordTitle() or hasRecord(), never getRecord().', static::class));
         }
 
         $record = $this->getResourceInstance()->resolveRecordRouteBinding($key, $this->getParentRecordScope());

@@ -12,6 +12,7 @@ use Sylament\Actions\Action;
 use Sylament\Actions\Concerns\HasActions;
 use Sylament\Actions\Contracts\InteractsWithActions;
 use Sylament\Panels\Concerns\BelongsToPanel;
+use Sylament\Panels\Concerns\RefusesUndeclaredStatics;
 use Sylament\Panels\Navigation\NavigationItem;
 use Sylament\Panels\Pages\Concerns\HasSubNavigation;
 use Sylament\Panels\Pages\Concerns\InteractsWithFormActions;
@@ -50,6 +51,7 @@ abstract class Page implements HasRenderHookScopes, InteractsWithActions, Intera
     use HasTranslator;
     use InteractsWithFormActions;
     use InteractsWithHeaderActions;
+    use RefusesUndeclaredStatics;
 
     /**
      * The Twig component the controller wraps this page's document in. A page
@@ -158,14 +160,27 @@ abstract class Page implements HasRenderHookScopes, InteractsWithActions, Intera
     /**
      * The discovery list is empty rather than the default `schema`, which would
      * demand a `schema()` method on every dehydrate; a page names what it
-     * declares. `content` stays out of it deliberately: the name resolves at
-     * render, so a live request that does not render builds no body.
+     * declares.
      *
      * @return array<string>
      */
     public function schemas(): array
     {
         return [];
+    }
+
+    /**
+     * `content` is always hydrated, so a field's `afterStateUpdated()` hook in
+     * `content()` runs and a refused validation of it outlives the request,
+     * without the page listing it in `schemas()`.
+     *
+     * @internal
+     *
+     * @return array<string>
+     */
+    protected function getHydratedSchemaNames(): array
+    {
+        return array_values(array_unique([...$this->schemas(), 'content']));
     }
 
     public function content(Schema $schema): Schema
@@ -283,6 +298,8 @@ abstract class Page implements HasRenderHookScopes, InteractsWithActions, Intera
 
     public static function navigationGroup(string|UnitEnum|null $group): void
     {
+        static::assertDeclaresStatic('navigationGroup', __FUNCTION__);
+
         static::$navigationGroup = $group;
     }
 
@@ -293,21 +310,29 @@ abstract class Page implements HasRenderHookScopes, InteractsWithActions, Intera
 
     public static function navigationParentItem(?string $item): void
     {
+        static::assertDeclaresStatic('navigationParentItem', __FUNCTION__);
+
         static::$navigationParentItem = $item;
     }
 
     public static function navigationIcon(string|BackedEnum $icon): void
     {
+        static::assertDeclaresStatic('navigationIcon', __FUNCTION__);
+
         static::$navigationIcon = $icon;
     }
 
     public static function navigationLabel(?string $label): void
     {
+        static::assertDeclaresStatic('navigationLabel', __FUNCTION__);
+
         static::$navigationLabel = $label;
     }
 
     public static function navigationSort(?int $sort): void
     {
+        static::assertDeclaresStatic('navigationSort', __FUNCTION__);
+
         static::$navigationSort = $sort;
     }
 

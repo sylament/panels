@@ -11,6 +11,11 @@ use Symfony\Component\Routing\Route;
  */
 class LiveComponentRouteCheck implements Check
 {
+    public function getSubject(): string
+    {
+        return 'ux_live_component';
+    }
+
     public function check(CheckContext $context): iterable
     {
         if ($context->getRoutes()->get('ux_live_component') instanceof Route) {
@@ -20,7 +25,7 @@ class LiveComponentRouteCheck implements Check
         yield new Finding(
             Severity::Error,
             'No ux_live_component route is loaded, so no panel page, form, action or table can make a live request.',
-            "Install UX LiveComponent's recipe, which creates config/routes/ux_live_component.yaml: `composer recipes:install symfony/ux-live-component --force` rewrites every file the recipe owns, so review `git diff` afterwards and restore your own changes.",
+            "Install UX LiveComponent's recipe, which creates config/routes/ux_live_component.yaml: `composer recipes:install symfony/ux-live-component --force` rewrites every file the recipe owns, so review `git diff` afterwards and restore your own changes. Without Flex, create that file by hand: a `live_component:` key holding `resource: '@LiveComponentBundle/config/routes.php'` and `prefix: '/_components'`.",
         );
     }
 }

@@ -17,6 +17,7 @@ use Sylament\Support\Enums\Operation;
 use Sylament\Support\Exceptions\Halt;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\Translation\TranslatableMessage;
+use Symfony\Contracts\Translation\TranslatableInterface;
 use Symfony\UX\LiveComponent\Attribute\LiveAction;
 use Symfony\UX\LiveComponent\Attribute\LiveProp;
 use Twig\Markup;
@@ -184,9 +185,8 @@ abstract class CreateRecord extends Page
      * The new record the form is mapped onto. The default builds the resource's
      * record class with no arguments; override it to build a record whose
      * constructor takes them, from $data: the form's state after
-     * mutateFormDataBeforeCreate() — every field the form maps, validated, plus
-     * any other key the browser sent in `data`, unvalidated. Read only keys a
-     * field of the form maps.
+     * mutateFormDataBeforeCreate(), holding only the keys a component of the form
+     * declares or maps.
      *
      * @param array<string, mixed> $data
      *
@@ -384,7 +384,7 @@ abstract class CreateRecord extends Page
 
     protected function getCreatedNotification(): ?Notification
     {
-        $title = $this->getCreatedNotificationTitle();
+        $title = $this->translateText($this->getCreatedNotificationTitle());
 
         if (blank($title)) {
             return null;
@@ -395,9 +395,9 @@ abstract class CreateRecord extends Page
             ->title($title);
     }
 
-    protected function getCreatedNotificationTitle(): ?string
+    protected function getCreatedNotificationTitle(): string|TranslatableInterface|null
     {
-        return new TranslatableMessage('resources.pages.create_record.notifications.created.title', [], 'sylament-panels')->trans($this->getTranslator());
+        return new TranslatableMessage('resources.pages.create_record.notifications.created.title', [], 'sylament-panels');
     }
 
     protected function getRedirectUrl(): string
