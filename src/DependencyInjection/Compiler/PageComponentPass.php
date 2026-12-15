@@ -48,7 +48,7 @@ final class PageComponentPass implements CompilerPassInterface
 
             if ([] === $attributes) {
                 throw new LogicException(sprintf(
-                    'Panel page "%s" must carry a bare #[AsLiveComponent] attribute. UX Live Components recognises a live parent by reflecting for it; without it every live component nested in this page is silently re-created on each re-render.',
+                    'Panel page "%s" must carry a bare #[AsLiveComponent] attribute. UX Live Components recognizes a live parent by reflecting for it; without it every live component nested in this page is silently re-created on each re-render.',
                     $class,
                 ));
             }
@@ -100,7 +100,17 @@ final class PageComponentPass implements CompilerPassInterface
                 ->setArgument('$pages', $discoverable);
         }
 
-        foreach (LiveComponentDecorators::prepare($container, $decorated, 'Panel page', 'a page class of its own registered in the panel') as $decorator => $original) {
+        $decorators = LiveComponentDecorators::prepare($container, $decorated, 'Panel page', 'a page class of its own registered in the panel');
+
+        foreach ($container->getDefinitions() as $id => $definition) {
+            $inner = $definition->getDecoratedService()[0] ?? null;
+
+            if (is_string($inner) && isset($decorated[$inner]) && is_subclass_of($definition->getClass() ?? $id, Page::class)) {
+                $definition->addMethodCall('setRegisteredClass', [$decorated[$inner]]);
+            }
+        }
+
+        foreach ($decorators as $decorator => $original) {
             if (is_subclass_of($original, ResourcePage::class) || !is_subclass_of($decorator, Page::class) || $decorator::getSlug() === $original::getSlug()) {
                 continue;
             }

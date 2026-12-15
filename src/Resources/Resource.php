@@ -512,7 +512,7 @@ abstract class Resource
 
         return [
             NavigationItem::make($this->getNavigationLabel())
-                ->key(static::class)
+                ->key($this->getRegisteredClass())
                 ->group($this->getNavigationGroup())
                 ->parentItem($this->getNavigationParentItem())
                 ->icon($this->getNavigationIcon())
@@ -529,7 +529,7 @@ abstract class Resource
         ];
     }
 
-    public function getNavigationLabel(): string|TranslatableInterface
+    public function getNavigationLabel(): string|Markup|TranslatableInterface
     {
         return static::$navigationLabel ?? $this->getTitleCasePluralRecordLabel();
     }
@@ -668,6 +668,17 @@ abstract class Resource
     protected function getResourceRegistry(): ResourceRegistry
     {
         return $this->resources ?? throw $this->missingServices();
+    }
+
+    /**
+     * The class a panel lists this resource under, which a decorator stands in for, else its own; a resource built
+     * outside the container holds no registry to ask.
+     *
+     * @return class-string<self>
+     */
+    private function getRegisteredClass(): string
+    {
+        return $this->resources?->getRegisteredClass($this) ?? static::class;
     }
 
     private function resolvePanel(Panel|string|null $panel): Panel

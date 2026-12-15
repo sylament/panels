@@ -199,7 +199,7 @@ trait HasNavigation
 
             if (! $resource->shouldRegisterNavigation()) {
                 if ($resource->hasPage('index')) {
-                    $withheld[] = NavigationItem::make($resource->getNavigationLabel())->key($resource::class)->group($resource->getNavigationGroup());
+                    $withheld[] = NavigationItem::make($resource->getNavigationLabel())->key($resourceClass)->group($resource->getNavigationGroup());
                 }
 
                 continue;

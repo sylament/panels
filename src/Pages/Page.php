@@ -92,6 +92,21 @@ abstract class Page implements HasRenderHookScopes, InteractsWithActions, Intera
 
     protected Width|string|null $maxContentWidth = null;
 
+    /**
+     * @var class-string<self>|null
+     */
+    private ?string $registeredClass = null;
+
+    /**
+     * @internal `PageComponentPass` calls it on a page decorator, with the class it decorates
+     *
+     * @param class-string<self> $class
+     */
+    public function setRegisteredClass(string $class): void
+    {
+        $this->registeredClass = $class;
+    }
+
     public function getPanel(): Panel
     {
         return $this->currentPanel?->get()
@@ -150,11 +165,25 @@ abstract class Page implements HasRenderHookScopes, InteractsWithActions, Intera
     }
 
     /**
+     * The class a panel or resource lists this page under: the one a decorator stands in for, else its own.
+     *
+     * @internal
+     *
+     * @return class-string<self>
+     */
+    protected function getRegisteredClass(): string
+    {
+        return $this->registeredClass ?? static::class;
+    }
+
+    /**
+     * A decorated page answers its own class and the one it decorates, so a hook scoped to either renders.
+     *
      * @return array<string>
      */
     public function getRenderHookScopes(): array
     {
-        return [static::class];
+        return array_values(array_unique([static::class, $this->getRegisteredClass()]));
     }
 
     /**
@@ -271,7 +300,7 @@ abstract class Page implements HasRenderHookScopes, InteractsWithActions, Intera
         return str_replace('\\', ':', static::class);
     }
 
-    public static function getNavigationLabel(): string|TranslatableInterface
+    public static function getNavigationLabel(): string|Markup|TranslatableInterface
     {
         return static::$navigationLabel ?? static::$title ?? static::getHumanizedClassBasename();
     }

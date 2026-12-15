@@ -120,7 +120,7 @@ abstract class EditRecord extends Page
             $this->callHook('beforeValidate');
 
             // Filament's order: `beforeSave` fires inside the state read, before the
-            // mutator below — normalising it would be a silent divergence.
+            // mutator below — normalizing it would be a silent divergence.
             $state = $schema->getState(afterValidate: function (): void {
                 $this->callHook('afterValidate');
                 $this->callHook('beforeSave');
@@ -267,7 +267,7 @@ abstract class EditRecord extends Page
         return $this->getRecord();
     }
 
-    public static function getNavigationLabel(): string|TranslatableInterface
+    public static function getNavigationLabel(): string|Markup|TranslatableInterface
     {
         return filled(static::$navigationLabel)
             ? static::$navigationLabel
