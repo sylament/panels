@@ -19,7 +19,7 @@
 {% set isSidebarFullyCollapsibleOnDesktop = variant ? variant.isSidebarFullyCollapsible : false %}
 {% set isLiveShell = panel is not null and panel is same as(sy_current_panel()) %}
 {% set navigation = (panel and hasNavigation and not isLiveShell) ? panel.getNavigation : [] %}
-{% set hasGlobalSearch = panel ? panel.isGlobalSearchEnabled : false %}
+{% set hasGlobalSearch = panel ? panel.isGlobalSearchEnabled and sy_current_page_path() is not null : false %}
 {% set hasThemeSwitcher = panel ? (panel.hasDarkMode and not panel.isDarkModeForced and panel.hasThemeSwitcher) : true %}
 {% set defaultThemeMode = panel ? panel.getDefaultThemeMode.value : 'system' %}
 

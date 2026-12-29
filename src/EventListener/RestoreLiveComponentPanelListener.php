@@ -7,6 +7,9 @@ namespace Sylament\Panels\EventListener;
 use Sylament\Panels\Concerns\BelongsToPanel;
 use Sylament\Panels\CurrentPanel;
 use Sylament\Panels\Panel;
+use Sylament\Panels\SylamentPanelsBundle;
+use Sylament\Panels\Twig\Components\GlobalSearch;
+use Sylament\Panels\Twig\Components\SimpleUserMenu;
 use Symfony\Component\HttpKernel\Event\ControllerEvent;
 use Symfony\UX\TwigComponent\ComponentAttributes;
 use Symfony\UX\TwigComponent\Event\PostMountEvent;
@@ -19,11 +22,16 @@ use Symfony\UX\TwigComponent\MountedComponent;
  * attributes, which UX signs into the props the browser sends back, and the first live request's controller event
  * makes that panel current and boots it, once UX has checked the signature.
  *
+ * A component on the live route is stamped the same way with the path of the page it mounts in, the global search and
+ * the user menu with their panel's home path, which `LivePagePathGuard` compares a live request's path with.
+ *
  * @internal
  */
 class RestoreLiveComponentPanelListener
 {
     public const string ATTRIBUTE = 'data-sy-panel';
+
+    public const string PAGE_ATTRIBUTE = 'data-sy-page';
 
     /**
      * @var array<class-string, bool>
@@ -32,32 +40,46 @@ class RestoreLiveComponentPanelListener
 
     public function __construct(
         private readonly CurrentPanel $currentPanel,
+        private readonly LivePagePathListener $pagePaths,
     ) {}
 
     public function stamp(PostMountEvent $event): void
     {
-        if ($event->getMetadata()?->get('live', false) !== true) {
+        $metadata = $event->getMetadata();
+
+        if ($metadata?->get('live', false) !== true) {
             return;
         }
 
-        $component = $event->getComponent();
         $data = $event->getData();
+        $stamped = $data;
 
-        if (array_key_exists(self::ATTRIBUTE, $data) || $this->belongsToPanel($component)) {
-            return;
+        if ($metadata->get('route') === SylamentPanelsBundle::LIVE_ROUTE && ! array_key_exists(self::PAGE_ATTRIBUTE, $data)) {
+            $component = $event->getComponent();
+            $pagePath = $component instanceof GlobalSearch || $component instanceof SimpleUserMenu
+                ? $this->pagePaths->readHomePagePath($component->getPanel())[0] ?? null
+                : $this->pagePaths->getCurrentPagePath();
+
+            if (is_string($pagePath)) {
+                $stamped[self::PAGE_ATTRIBUTE] = $pagePath;
+            }
         }
 
-        $panel = $this->currentPanel->get();
+        if (! array_key_exists(self::ATTRIBUTE, $data) && ! $this->belongsToPanel($event->getComponent())) {
+            $panel = $this->currentPanel->get();
 
-        if (!$panel instanceof Panel) {
-            return;
+            if ($panel instanceof Panel) {
+                $stamped[self::ATTRIBUTE] = $panel->getId();
+            }
         }
 
-        $event->setData([...$data, self::ATTRIBUTE => $panel->getId()]);
+        if ($stamped !== $data) {
+            $event->setData($stamped);
+        }
     }
 
     /**
-     * Runs after UX has put the props, this attribute among them, into the component's `data-live-props-value`, so the root element need not print it too.
+     * Runs after UX has put the props, these attributes among them, into the component's `data-live-props-value`, so the root element need not print them too.
      */
     public function hide(PreRenderEvent $event): void
     {
@@ -65,11 +87,17 @@ class RestoreLiveComponentPanelListener
         $variables = $event->getVariables();
         $attributes = $variables[$key] ?? null;
 
-        if (! $attributes instanceof ComponentAttributes || ! $attributes->has(self::ATTRIBUTE)) {
+        if (! $attributes instanceof ComponentAttributes) {
             return;
         }
 
-        $variables[$key] = $attributes->without(self::ATTRIBUTE);
+        $stamps = array_values(array_filter([self::ATTRIBUTE, self::PAGE_ATTRIBUTE], $attributes->has(...)));
+
+        if ($stamps === []) {
+            return;
+        }
+
+        $variables[$key] = $attributes->without(...$stamps);
         $event->setVariables($variables);
     }
 

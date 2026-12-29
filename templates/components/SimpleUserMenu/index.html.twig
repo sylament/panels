@@ -1,0 +1,12 @@
+<div {{ attributes.without('style').defaults({style: sy_styles({display: 'contents'}, attributes.all.style ?? null)}) }}>
+    <twig:SylamentPanels:UserMenu
+        :hasThemeSwitcher="hasThemeSwitcher"
+        :defaultThemeMode="defaultThemeMode"
+        :position="position"
+        :placement="placement"
+        :teleport="teleport"
+        {{ ...menuAttributes }}
+    />
+
+    <twig:SylamentActions:Modals :liveComponent="this" />
+</div>

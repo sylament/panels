@@ -29,7 +29,23 @@ trait HasGlobalSearch
 
     public function canGloballySearch(): bool
     {
-        return static::$isGloballySearchable && $this->getGloballySearchableAttributes() !== [];
+        if (! static::$isGloballySearchable || $this->getGloballySearchableAttributes() === [] || ! $this->canAccess()) {
+            return false;
+        }
+
+        $registration = $this->getParentResourceRegistration();
+
+        while ($registration !== null) {
+            $parent = $this->getResourceRegistry()->get($registration->parentResource);
+
+            if (! $parent->canAccess()) {
+                return false;
+            }
+
+            $registration = $parent->getParentResourceRegistration();
+        }
+
+        return true;
     }
 
     /**
@@ -78,15 +94,19 @@ trait HasGlobalSearch
             return null;
         }
 
-        if ($this->hasPage('view')) {
+        $canView = $this->canView($record);
+
+        if ($this->hasPage('view') && $canView) {
             return $this->getUrl('view', ['record' => $record]);
         }
 
-        if ($this->hasPage('edit')) {
+        $canEdit = $this->canEdit($record);
+
+        if ($this->hasPage('edit') && $canEdit) {
             return $this->getUrl('edit', ['record' => $record]);
         }
 
-        if ($this->hasPage('index')) {
+        if (($canView || $canEdit) && $this->hasPage('index')) {
             return $this->getIndexUrl();
         }
 

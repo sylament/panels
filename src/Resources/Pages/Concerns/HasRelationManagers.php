@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Sylament\Panels\Resources\Pages\Concerns;
 
+use LogicException;
+use Sylament\Panels\DependencyInjection\RelationManagerResolver;
 use Sylament\Panels\Resources\RelationManagers\RelationGroup;
 use Sylament\Panels\Resources\RelationManagers\RelationManager;
 use Sylament\Panels\Resources\RelationManagers\RelationManagerConfiguration;
@@ -12,6 +14,7 @@ use Sylament\Schemas\Components\Group;
 use Sylament\Schemas\Components\LiveComponent;
 use Sylament\Schemas\Components\Tabs;
 use Sylament\Schemas\Components\Tabs\Tab;
+use Symfony\Contracts\Service\Attribute\Required;
 use Symfony\UX\LiveComponent\Attribute\LiveProp;
 use Symfony\UX\LiveComponent\Metadata\UrlMapping;
 
@@ -35,6 +38,17 @@ trait HasRelationManagers
      */
     protected ?array $cachedRelationManagers = null;
 
+    private ?RelationManagerResolver $relationManagerResolver = null;
+
+    /**
+     * @internal
+     */
+    #[Required]
+    public function setRelationManagerResolver(RelationManagerResolver $relationManagerResolver): void
+    {
+        $this->relationManagerResolver = $relationManagerResolver;
+    }
+
     /**
      * @return array<class-string<RelationManager>|RelationGroup|RelationManagerConfiguration>
      */
@@ -52,16 +66,24 @@ trait HasRelationManagers
      */
     public function getRelationManagers(): array
     {
-        return array_filter(
+        $managers = array_filter(
             $this->getAllRelationManagers(),
             function (string|RelationGroup|RelationManagerConfiguration $manager): bool {
                 if ($manager instanceof RelationGroup) {
-                    return $manager->ownerRecord($this->getRecord())->pageClass(static::class)->getManagers() !== [];
+                    return $manager->ownerRecord($this->getRecord())->pageClass(static::class)->resolvedParentRecords($this->getResolvedParentRecords())->getManagers() !== [];
                 }
 
-                return $this->normalizeRelationManagerClass($manager)::canViewForRecord($this->getRecord(), static::class);
+                return $this->getRelationManagerResolver()->get($this->normalizeRelationManagerClass($manager))->canViewForRecord($this->getRecord(), static::class);
             },
         );
+
+        $manager = array_find($managers, static fn(string|RelationGroup|RelationManagerConfiguration $manager): bool => ! $manager instanceof RelationGroup);
+
+        if ($manager === null || $this->getRelationManagerResolver()->get($this->normalizeRelationManagerClass($manager))->canAccessOwnerRecord($this->getRecord(), static::class, $this->getResolvedParentRecords())) {
+            return $managers;
+        }
+
+        return [];
     }
 
     /**
@@ -105,7 +127,7 @@ trait HasRelationManagers
         $manager = $managers[$firstKey];
 
         if ($manager instanceof RelationGroup) {
-            $manager->ownerRecord($this->getRecord())->pageClass(static::class);
+            $manager->ownerRecord($this->getRecord())->pageClass(static::class)->resolvedParentRecords($this->getResolvedParentRecords());
 
             return Group::make($this->makeRelationGroupEmbeds($manager));
         }
@@ -129,6 +151,15 @@ trait HasRelationManagers
     protected function normalizeRelationManagerClass(string|RelationManagerConfiguration $manager): string
     {
         return $manager instanceof RelationManagerConfiguration ? $manager->relationManager : $manager;
+    }
+
+    /**
+     * @internal the locator the tabs ask a manager's gate through
+     */
+    protected function getRelationManagerResolver(): RelationManagerResolver
+    {
+        return $this->relationManagerResolver
+            ?? throw new LogicException(sprintf('The page [%s] was built outside the container, so it holds no relation manager resolver; register it as an autowired service.', static::class));
     }
 
     /**
@@ -164,16 +195,17 @@ trait HasRelationManagers
 
     private function makeRelationGroupTab(RelationGroup $group, string $tabKey): Tab
     {
-        $group->ownerRecord($this->getRecord())->pageClass(static::class);
+        $group->ownerRecord($this->getRecord())->pageClass(static::class)->resolvedParentRecords($this->getResolvedParentRecords());
 
         return $group->getTabComponent()
             ->components(fn(): array => $this->makeRelationGroupEmbeds($group, $tabKey));
     }
 
     /**
-     * The group arrives with its owner and page already on it — both arms set
-     * them before they ask it for anything, exactly as Filament's do. The tab
-     * key is null for the lone group, which sits in no tab.
+     * The group arrives with its owner, page and the page's ancestors already
+     * on it — both arms set them before they ask it for anything, as Filament's
+     * set the first two. The tab key is null for the lone group, which sits in
+     * no tab.
      *
      * @return list<LiveComponent>
      */
@@ -193,7 +225,9 @@ trait HasRelationManagers
 
     /**
      * The owner rides the embed as its route key rather than the record itself,
-     * because that is what the manager's own wire property holds.
+     * because that is what the manager's own wire property holds, and the
+     * page's parent keys ride beside it, so the manager resolves its owner
+     * within the chain the page resolves its own record within.
      *
      * @param class-string<RelationManager>|RelationManagerConfiguration $manager
      * @param class-string<RelationManager> $class
@@ -203,6 +237,7 @@ trait HasRelationManagers
         return LiveComponent::make($class, [
             'ownerRecord' => $this->getRecordKey(),
             'pageClass' => static::class,
+            'parentRecords' => $this->parentRecords,
             ...$class::getDefaultProperties(),
             ...($manager instanceof RelationManagerConfiguration ? $manager->getProperties() : []),
         ])->key($key ?? $class);

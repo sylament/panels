@@ -8,6 +8,7 @@ use LogicException;
 use ReflectionClass;
 use Sylament\Panels\Controllers\PageController;
 use Sylament\Panels\DependencyInjection\DiscoverableComponents;
+use Sylament\Panels\DependencyInjection\PageResolver;
 use Sylament\Panels\Pages\Page;
 use Sylament\Panels\Pages\SimplePage;
 use Sylament\Panels\Resources\Pages\Page as ResourcePage;
@@ -76,7 +77,7 @@ final class PageComponentPass implements CompilerPassInterface
                 ->addTag('twig.component', [
                     'key' => $name,
                     'live' => true,
-                    'route' => 'ux_live_component',
+                    'route' => SylamentPanelsBundle::LIVE_ROUTE,
                     'method' => 'post',
                     'url_reference_type' => UrlGeneratorInterface::ABSOLUTE_PATH,
                     'expose_public_props' => true,
@@ -124,9 +125,16 @@ final class PageComponentPass implements CompilerPassInterface
             ));
         }
 
+        $locator = ServiceLocatorTagPass::register($container, $pages);
+
         if ($container->hasDefinition(PageController::class)) {
             $container->findDefinition(PageController::class)
-                ->setArgument('$pages', ServiceLocatorTagPass::register($container, $pages));
+                ->setArgument('$pages', $locator);
+        }
+
+        if ($container->hasDefinition(PageResolver::class)) {
+            $container->findDefinition(PageResolver::class)
+                ->setArgument('$pages', $locator);
         }
     }
 }

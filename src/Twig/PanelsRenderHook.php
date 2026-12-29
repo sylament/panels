@@ -6,6 +6,22 @@ namespace Sylament\Panels\Twig;
 
 class PanelsRenderHook
 {
+    public const string AUTH_LOGIN_FORM_AFTER = 'panels::auth.login.form.after';
+
+    public const string AUTH_LOGIN_FORM_BEFORE = 'panels::auth.login.form.before';
+
+    public const string AUTH_PASSWORD_RESET_REQUEST_FORM_AFTER = 'panels::auth.password-reset.request.form.after';
+
+    public const string AUTH_PASSWORD_RESET_REQUEST_FORM_BEFORE = 'panels::auth.password-reset.request.form.before';
+
+    public const string AUTH_PASSWORD_RESET_RESET_FORM_AFTER = 'panels::auth.password-reset.reset.form.after';
+
+    public const string AUTH_PASSWORD_RESET_RESET_FORM_BEFORE = 'panels::auth.password-reset.reset.form.before';
+
+    public const string AUTH_REGISTER_FORM_AFTER = 'panels::auth.register.form.after';
+
+    public const string AUTH_REGISTER_FORM_BEFORE = 'panels::auth.register.form.before';
+
     public const string BODY_END = 'panels::body.end';
 
     public const string BODY_START = 'panels::body.start';
@@ -123,4 +139,8 @@ class PanelsRenderHook
     public const string USER_MENU_AFTER = 'panels::user-menu.after';
 
     public const string USER_MENU_BEFORE = 'panels::user-menu.before';
+
+    public const string USER_MENU_PROFILE_AFTER = 'panels::user-menu.profile.after';
+
+    public const string USER_MENU_PROFILE_BEFORE = 'panels::user-menu.profile.before';
 }

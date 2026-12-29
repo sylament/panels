@@ -23,6 +23,7 @@ use Sylament\Panels\Resources\RelationManagers\RelationGroup;
 use Sylament\Panels\Resources\RelationManagers\RelationManager;
 use Sylament\Panels\Resources\RelationManagers\RelationManagerConfiguration;
 use Sylament\Panels\Resources\Resource\Concerns\BelongsToParent;
+use Sylament\Panels\Resources\Resource\Concerns\HasAuthorization;
 use Sylament\Panels\Resources\Resource\Concerns\HasBreadcrumbs;
 use Sylament\Panels\Resources\Resource\Concerns\HasGlobalSearch;
 use Sylament\Schemas\Identity\IdentifierConstraint;
@@ -50,6 +51,7 @@ use function Symfony\Component\String\u;
 abstract class Resource
 {
     use BelongsToParent;
+    use HasAuthorization;
     use HasBreadcrumbs;
     use HasGlobalSearch;
     use HasTranslator;
@@ -155,6 +157,15 @@ abstract class Resource
     public function getRelations(): array
     {
         return [];
+    }
+
+    /**
+     * Whether the resource's pages open only to a user whose email address is verified, on a panel with
+     * `emailVerification()`.
+     */
+    public static function isEmailVerificationRequired(Panel $panel): bool
+    {
+        return $panel->isEmailVerificationRequired();
     }
 
     public function hasPage(string $page): bool

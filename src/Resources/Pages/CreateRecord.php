@@ -11,11 +11,13 @@ use Sylament\Actions\Action;
 use Sylament\Actions\ActionGroup;
 use Sylament\Notifications\Notification;
 use Sylament\Panels\Pages\Concerns\HasUnsavedDataChangesAlert;
+use Sylament\Panels\Pages\Concerns\RefusesUnmappedFormData;
 use Sylament\Schemas\Schema;
 use Sylament\Schemas\State\Relationship;
 use Sylament\Support\Enums\Operation;
 use Sylament\Support\Exceptions\Halt;
 use Symfony\Component\HttpFoundation\RedirectResponse;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\Translation\TranslatableMessage;
 use Symfony\Contracts\Translation\TranslatableInterface;
 use Symfony\UX\LiveComponent\Attribute\LiveAction;
@@ -27,6 +29,7 @@ use function Sylament\Support\blank;
 abstract class CreateRecord extends Page
 {
     use HasUnsavedDataChangesAlert;
+    use RefusesUnmappedFormData;
 
     protected string $template = '@SylamentPanels/partials/Page/form.html.twig';
 
@@ -53,10 +56,15 @@ abstract class CreateRecord extends Page
 
     /**
      * @param array<string, string> $parentRecords
+     *
+     * @throws AccessDeniedHttpException when the page refuses the signed-in user
      */
     public function mount(array $parentRecords = []): void
     {
         $this->parentRecords = $parentRecords;
+
+        // Security: the check runs before the fill, so a refused user's load runs no fill hook.
+        $this->authorizeAccessOnce();
 
         $this->fillForm();
         $this->rememberData();
@@ -93,9 +101,23 @@ abstract class CreateRecord extends Page
         ];
     }
 
+    /**
+     * @throws AccessDeniedHttpException when the resource refuses `create`
+     */
+    protected function authorizeAccess(): void
+    {
+        $this->getResourceInstance()->authorizeCreate();
+    }
+
+    /**
+     * @throws AccessDeniedHttpException when the resource refuses `create`
+     */
     #[LiveAction]
     public function create(): ?RedirectResponse
     {
+        // Security: an onUpdated hook runs after the request's access check, so the write asks again.
+        $this->authorizeAccess();
+
         $schema = $this->getSchema('form');
 
         try {
@@ -107,7 +129,7 @@ abstract class CreateRecord extends Page
 
             $data = $this->mutateFormDataBeforeCreate($state);
 
-            $this->refuseUnmappedFormData($schema, $state, $data);
+            $this->refuseUnmappedFormData($schema, $state, $data, 'The resource page [%s] added [%s] in mutateFormDataBeforeCreate(), but no component of its form maps those paths, so the default write would drop them. Map each with a component for a value the user may choose, with required(false) where the record would otherwise require it, or set it on the record in makeRecord() or handleRecordCreation(): a user can write every field, a Hidden one included.');
 
             $this->callHook('beforeCreate');
 
@@ -297,34 +319,6 @@ abstract class CreateRecord extends Page
     }
 
     /**
-     * Refuse by name every path `mutateFormDataBeforeCreate()` added to the
-     * validated state that no component of the form maps, which the mapping
-     * would drop.
-     *
-     * @param array<string, mixed> $state the validated state the hook was handed
-     * @param array<string, mixed> $data  the hook's answer
-     *
-     * @throws LogicException when the hook added a path no component of the form maps
-     */
-    private function refuseUnmappedFormData(Schema $schema, array $state, array $data): void
-    {
-        $paths = $schema->findUnmappedAdditions($state, $data);
-
-        if ($paths === []) {
-            return;
-        }
-
-        throw new LogicException(sprintf(
-            'The %s added [%s] in %s, but no component of its %s maps those paths, so the default write would drop them. Map each with a component — a Hidden one for a value the user should not type, with required(false) where the record would otherwise require it — or %s.',
-            sprintf('resource page [%s]', static::class),
-            implode(', ', $paths),
-            'mutateFormDataBeforeCreate()',
-            'form',
-            'set it on the record in makeRecord() or handleRecordCreation()',
-        ));
-    }
-
-    /**
      * A record created under a parent joins it in the same flush — an
      * association the mapping refuses to leave empty would otherwise fail the
      * write rather than the form. A record whose assigned key is still blank
@@ -363,7 +357,7 @@ abstract class CreateRecord extends Page
                 }
 
                 throw new LogicException(sprintf(
-                    'The resource page [%s] built a [%s] whose identifier is still blank after persist(), so it was not saved. Give every identifier field a form field — a Hidden one for a value the user should not type — or fill it in a prePersist listener, in makeRecord(), or in handleRecordCreation() before calling the parent.%s',
+                    'The resource page [%s] built a [%s] whose identifier is still blank after persist(), so it was not saved. Give every identifier field a form field for a value the user may choose, or fill it in a prePersist listener, in makeRecord(), or in handleRecordCreation() before calling the parent: a user can write every field, a Hidden one included.%s',
                     static::class,
                     $record::class,
                     $form->isRecordKeyValidated() ? '' : ' The schema switches the key rules off with validateRecordKey(false), so a key field it maps is not refused while blank; switch them back on to have the blank field refused under it.',
@@ -400,14 +394,21 @@ abstract class CreateRecord extends Page
         return new TranslatableMessage('resources.pages.create_record.notifications.created.title', [], 'sylament-panels');
     }
 
+    /**
+     * Where a create lands: the new record's view page when the user may view it, else its edit page when they may edit
+     * it, else the index.
+     */
     protected function getRedirectUrl(): string
     {
         $resource = $this->getResourceInstance();
+        $record = $this->getRecord() ?? throw new LogicException(sprintf('The create page [%s] has created no record to redirect to.', static::class));
 
-        if ($resource->hasPage('edit')) {
-            return $resource->getUrl('edit', [...$this->parentRecords, 'record' => $this->getRecord()]);
-        }
+        $parameters = [...$this->parentRecords, 'record' => $record];
 
-        return $resource->getIndexUrl([...$this->parentRecords]);
+        return match (true) {
+            $resource->hasPage('view') && $resource->canView($record) => $resource->getUrl('view', $parameters),
+            $resource->hasPage('edit') && $resource->canEdit($record) => $resource->getUrl('edit', $parameters),
+            default => $resource->getIndexUrl([...$this->parentRecords]),
+        };
     }
 }

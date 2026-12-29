@@ -4,22 +4,29 @@ declare(strict_types=1);
 
 namespace Sylament\Panels\Resources\Pages;
 
+use Closure;
 use LogicException;
 use Sylament\Actions\Action;
 use Sylament\Actions\CreateAction;
+use Sylament\Actions\DeleteAction;
+use Sylament\Actions\DeleteBulkAction;
 use Sylament\Actions\EditAction;
-use Sylament\Actions\Exceptions\ActionNotResolvableException;
+use Sylament\Actions\ReplicateAction;
 use Sylament\Actions\ViewAction;
 use Sylament\Panels\Navigation\NavigationItem;
 use Sylament\Panels\Pages\Enums\SubNavigationPosition;
 use Sylament\Panels\Pages\Page as BasePage;
 use Sylament\Panels\Panel;
+use Sylament\Panels\Resources\Pages\Concerns\CanAuthorizeResourceAccess;
 use Sylament\Panels\Resources\Pages\Concerns\InteractsWithParentRecord;
 use Sylament\Panels\Resources\Resource;
 use Sylament\Panels\Resources\ResourceRegistry;
 use Sylament\Schemas\State\Relationship;
-use Sylament\Tables\Contracts\InteractsWithTable;
+use Sylament\Support\Authorization\AccessDecisions;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Symfony\Component\Security\Core\Authorization\AccessDecision;
+use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 use Symfony\Contracts\Service\Attribute\Required;
 use Symfony\Contracts\Translation\TranslatableInterface;
 use Twig\Markup;
@@ -28,6 +35,7 @@ use function Sylament\Support\filled;
 
 abstract class Page extends BasePage
 {
+    use CanAuthorizeResourceAccess;
     use InteractsWithParentRecord;
 
     /**
@@ -69,6 +77,14 @@ abstract class Page extends BasePage
     public static function route(string $path): PageRegistration
     {
         return new PageRegistration(static::class, $path);
+    }
+
+    /**
+     * The answer of the page's resource.
+     */
+    public static function isEmailVerificationRequired(Panel $panel): bool
+    {
+        return static::getResource()::isEmailVerificationRequired($panel);
     }
 
     public function getResourceInstance(): Resource
@@ -168,22 +184,22 @@ abstract class Page extends BasePage
     }
 
     /**
-     * Where a record crumb points: the resource's view page, else its edit page,
-     * else nowhere — Filament's arms with the authorization checks left out.
+     * Where a record crumb points: the resource's view page when the user may view the record, else its edit page when
+     * they may edit it, else nowhere. The URL takes the route key where the page holds one, else the record.
      *
      * @internal
      *
      * @param array<string, string> $parameters the ancestor keys above the record
      */
-    protected function getRecordBreadcrumbUrl(Resource $resource, array $parameters, object|string $record): ?string
+    protected function getRecordBreadcrumbUrl(Resource $resource, array $parameters, object $record, ?string $key = null): ?string
     {
-        foreach (['view', 'edit'] as $pageKey) {
-            if ($resource->hasPage($pageKey)) {
-                return $resource->getUrl($pageKey, [...$parameters, 'record' => $record]);
-            }
-        }
+        $parameters['record'] = $key ?? $record;
 
-        return null;
+        return match (true) {
+            $resource->hasPage('view') && $resource->canView($record) => $resource->getUrl('view', $parameters),
+            $resource->hasPage('edit') && $resource->canEdit($record) => $resource->getUrl('edit', $parameters),
+            default => null,
+        };
     }
 
     /**
@@ -248,6 +264,37 @@ abstract class Page extends BasePage
     }
 
     /**
+     * The resource's answer for each prebuilt action, on the record the action holds, else on the record class: `create`
+     * for a create, asked of another record class under this resource's switches where the action names one; `view`,
+     * `update`, `delete` and `replicate` for the record actions; `deleteAny` for the bulk delete.
+     *
+     * @throws LogicException when no voter answers under the panel's `strictAuthorization()`, or a kernel without
+     *                        SecurityBundle cannot answer `strictAuthorization()` or `checkPolicyExistence(false)`
+     */
+    public function getDefaultActionAuthorizationResponse(Action $action): ?AccessDecision
+    {
+        $resource = $this->getResourceInstance();
+
+        return match (true) {
+            $action instanceof CreateAction => $this->getResourceCreateActionAuthorizationResponse($resource, $action),
+            $action instanceof DeleteAction => $this->getResourceRecordActionAuthorizationResponse($resource, $action, 'delete', $resource->getDeleteAuthorizationResponse(...)),
+            $action instanceof EditAction => $this->getResourceRecordActionAuthorizationResponse($resource, $action, 'update', $resource->getEditAuthorizationResponse(...)),
+            $action instanceof ReplicateAction => $this->getResourceRecordActionAuthorizationResponse($resource, $action, 'replicate', $resource->getReplicateAuthorizationResponse(...)),
+            $action instanceof ViewAction => $this->getResourceRecordActionAuthorizationResponse($resource, $action, 'view', $resource->getViewAuthorizationResponse(...)),
+            $action instanceof DeleteBulkAction => $resource->getDeleteAnyAuthorizationResponse(),
+            default => null,
+        };
+    }
+
+    /**
+     * The resource's answer for each record a bulk delete that authorizes its records one by one acts on: `delete`.
+     */
+    public function getDefaultActionIndividualRecordAuthorizationResponseResolver(Action $action): ?Closure
+    {
+        return ($action instanceof DeleteBulkAction) ? $this->getResourceInstance()->getDeleteAuthorizationResponse(...) : null;
+    }
+
+    /**
      * The page static still wins on a resource page; the resource is what
      * answers underneath it, rather than the panel directly.
      */
@@ -304,30 +351,116 @@ abstract class Page extends BasePage
     }
 
     /**
-     * A resource page resolves a frame's record key through the resource's
-     * scoped binding, never a bare `find()` — after the trait's own guards. The
-     * descriptor's key is client-supplied and carries no checksum, so on a
-     * nested page it is narrowed to the parent exactly as a route key is.
+     * Whether the signed-in user may open this page with these parameters: under a `record` object, the resource's
+     * ladder on it, and on the page its resource registers under `view`, its `getViewAuthorizationResponse()` too; under a
+     * `record` that is no object, never. `record` holds the record object where the band links the mounted page's own
+     * record, and otherwise what `getSubNavigationParameters()` answers, which may be a route key. The band asks an
+     * unmounted instance, so an override reads its record from the parameters, never `getRecord()`.
      *
-     * @param array{name: string, arguments: array<string, mixed>, context: array<string, mixed>} $descriptor
+     * @param array<string, mixed> $parameters
+     *
+     * @throws LogicException when the page was built outside the container, no voter answers under the panel's
+     *                        `strictAuthorization()`, or a kernel without SecurityBundle cannot answer
+     *                        `strictAuthorization()` or `checkPolicyExistence(false)`
      */
-    protected function resolveMountedActionRecord(array $descriptor): mixed
+    public function canAccess(array $parameters = []): bool
     {
-        $recordKey = $descriptor['context']['recordKey'] ?? null;
-
-        if ($recordKey === null || filled($descriptor['context']['schemaComponent'] ?? null)) {
-            return null;
+        if (! array_key_exists('record', $parameters)) {
+            return true;
         }
 
-        if ($this instanceof InteractsWithTable && filled($descriptor['context']['table'] ?? null)) {
-            return null;
+        $record = $parameters['record'];
+
+        if (! is_object($record)) {
+            return false;
         }
 
-        if (! is_string($recordKey) && ! is_int($recordKey)) {
-            throw new ActionNotResolvableException('The record key must be a string or an integer.');
+        $resource = $this->getResourceInstance();
+
+        if (! $resource->getRecordAccessResponse($record)->isGranted) {
+            return false;
         }
 
-        return $this->getResourceInstance()->resolveRecordRouteBinding((string) $recordKey, $this->getParentRecordScope())
-            ?? throw new NotFoundHttpException(sprintf('No record matching [%s] exists for the resource [%s].', (string) $recordKey, static::getResource()));
+        $viewPage = $resource->getPages()['view'] ?? null;
+
+        // Security: the `view` response, as Filament's `authorizeView()` asks it, never `canView()`, so a `canView()`
+        // override that allows lifts no voter's denial.
+        return ($viewPage?->page !== $this->getRegisteredClass()) || $resource->getViewAuthorizationResponse($record)->isGranted;
+    }
+
+    /**
+     * The page's own refusal, asked after its resource, its parents and its gate, on its load and on every live request.
+     *
+     * @throws AccessDeniedHttpException when the page refuses the signed-in user
+     * @throws AccessDeniedException     when an override refuses through security-core's own exception
+     */
+    protected function authorizeAccess(): void {}
+
+    /**
+     * The parents' and the record's 404s, then the resource, the parents, the page's own gate and its hook.
+     *
+     * @internal
+     *
+     * @throws NotFoundHttpException when a parent or the record names no row
+     * @throws AccessDeniedHttpException when the page refuses the signed-in user
+     */
+    protected function authorizePageAccess(): void
+    {
+        $this->getResolvedParentRecords();
+        $parameters = $this->getCanAccessParameters();
+
+        $this->authorizeResourceAccess();
+        $this->authorizeParentRecordAccess();
+
+        if (! $this->canAccess($parameters)) {
+            throw AccessDecisions::denial(subject: $parameters['record'] ?? null);
+        }
+
+        $this->authorizeAccess();
+    }
+
+    /**
+     * @internal
+     *
+     * @return list<string>
+     */
+    protected function getAccessCheckedProps(): array
+    {
+        return [...parent::getAccessCheckedProps(), 'parentRecords'];
+    }
+
+    /**
+     * What the check hands the page's own gate.
+     *
+     * @internal
+     *
+     * @return array<string, mixed>
+     */
+    protected function getCanAccessParameters(): array
+    {
+        return [];
+    }
+
+    /**
+     * A create of the resource's own record class asks its `create`, through a `canCreate()` override; one of another
+     * record class asks `create` on that class under this resource's switches and default.
+     */
+    private function getResourceCreateActionAuthorizationResponse(Resource $resource, CreateAction $action): AccessDecision
+    {
+        $recordClass = $action->getRecordClass();
+
+        return (($recordClass === null) || ($recordClass === $resource->getRecordClass()))
+            ? $resource->getCreateAuthorizationResponse()
+            : $resource->getSubjectAuthorizationResponse('create', $recordClass);
+    }
+
+    /**
+     * @param Closure(object): AccessDecision $onRecord the ability asked of the record the action holds
+     */
+    private function getResourceRecordActionAuthorizationResponse(Resource $resource, Action $action, string $ability, Closure $onRecord): AccessDecision
+    {
+        $record = $action->getRecord();
+
+        return is_object($record) ? $onRecord($record) : $resource->getAuthorizationResponse($ability);
     }
 }

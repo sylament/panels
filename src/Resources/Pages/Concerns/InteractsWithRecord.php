@@ -27,7 +27,7 @@ trait InteractsWithRecord
      * `LiveComponentMetadataFactory` throws on any union-typed `LiveProp`;
      * `mount()` takes the union instead.
      */
-    #[LiveProp(dehydrateWith: 'dehydrateRecord')]
+    #[LiveProp(hydrateWith: 'hydrateRecord', dehydrateWith: 'dehydrateRecord')]
     public ?string $record = null;
 
     /**
@@ -46,6 +46,19 @@ trait InteractsWithRecord
     {
         $this->parentRecords = $parentRecords;
         $this->record = (string) $record;
+    }
+
+    /**
+     * UX sets the prop only once this returns, so it sets it first for the access check.
+     *
+     * @internal
+     */
+    public function hydrateRecord(?string $record): ?string
+    {
+        $this->record = $record;
+        $this->authorizeAccessOnceHydrated('record');
+
+        return $record;
     }
 
     /**
@@ -93,9 +106,31 @@ trait InteractsWithRecord
     }
 
     /**
+     * @internal
+     *
+     * @return list<string>
+     */
+    protected function getAccessCheckedProps(): array
+    {
+        return [...parent::getAccessCheckedProps(), 'record'];
+    }
+
+    /**
+     * A record page's gate takes its own record, resolved first, so a key naming no record answers 404 before any refusal.
+     *
+     * @internal
+     *
+     * @return array<string, mixed>
+     */
+    protected function getCanAccessParameters(): array
+    {
+        return ['record' => $this->getRecord()];
+    }
+
+    /**
      * The resource trail, then this record — titled, and linked to the page that
-     * shows it where the resource has one — then the page's own crumb. A record
-     * the resource titles by nothing at all leaves the trail as it is.
+     * shows it where the resource has one the user may open — then the page's own
+     * crumb. A record the resource titles by nothing at all leaves the trail as it is.
      *
      * @return array<int|string, string|Markup|TranslatableInterface>
      */
@@ -108,7 +143,7 @@ trait InteractsWithRecord
         if ($key !== null && $resource->hasRecordTitle()) {
             $breadcrumbs = $this->appendBreadcrumb(
                 $breadcrumbs,
-                $this->getRecordBreadcrumbUrl($resource, $this->parentRecords, $key),
+                $this->getRecordBreadcrumbUrl($resource, $this->parentRecords, $this->getRecord(), $key),
                 $this->getRecordTitle(),
             );
         }

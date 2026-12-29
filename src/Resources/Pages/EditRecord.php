@@ -7,7 +7,6 @@ namespace Sylament\Panels\Resources\Pages;
 use BackedEnum;
 use Closure;
 use Doctrine\ORM\EntityManagerInterface;
-use LogicException;
 use Sylament\Actions\Action;
 use Sylament\Actions\ActionGroup;
 use Sylament\Actions\CreateAction;
@@ -16,6 +15,7 @@ use Sylament\Actions\EditAction;
 use Sylament\Actions\ViewAction;
 use Sylament\Notifications\Notification;
 use Sylament\Panels\Pages\Concerns\HasUnsavedDataChangesAlert;
+use Sylament\Panels\Pages\Concerns\RefusesUnmappedFormData;
 use Sylament\Panels\Resources\Pages\Concerns\HasRelationManagers;
 use Sylament\Panels\Resources\Pages\Concerns\InteractsWithRecord;
 use Sylament\Panels\Twig\PanelsIconAlias;
@@ -25,6 +25,9 @@ use Sylament\Support\Enums\Operation;
 use Sylament\Support\Exceptions\Halt;
 use Sylament\Support\Icons\IconManager;
 use Symfony\Component\HttpFoundation\RedirectResponse;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
+use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 use Symfony\Component\Translation\TranslatableMessage;
 use Symfony\Contracts\Translation\TranslatableInterface;
 use Symfony\UX\LiveComponent\Attribute\LiveAction;
@@ -39,6 +42,7 @@ abstract class EditRecord extends Page
     use HasRelationManagers;
     use HasUnsavedDataChangesAlert;
     use InteractsWithRecord;
+    use RefusesUnmappedFormData;
 
     protected string $template = '@SylamentPanels/partials/EditRecord/index.html.twig';
 
@@ -58,10 +62,16 @@ abstract class EditRecord extends Page
 
     /**
      * @param array<string, string> $parentRecords
+     *
+     * @throws AccessDeniedHttpException when the page refuses the signed-in user
+     * @throws AccessDeniedException     when an `authorizeAccess()` override refuses through security-core's own exception
      */
     public function mount(int|string $record, array $parentRecords = []): void
     {
         $this->mountRecord($record, $parentRecords);
+
+        // Security: the check runs before the fill, so a refused user's load runs no fill hook.
+        $this->authorizeAccessOnce();
 
         $this->fillForm();
         $this->rememberData();
@@ -111,9 +121,40 @@ abstract class EditRecord extends Page
         ];
     }
 
+    /**
+     * Whether the signed-in user may edit the record under `record`: never without a record object, else the resource's
+     * edit response (`getEditAuthorizationResponse()`), in place of the base's record ladder, so the band hides the page
+     * from a user who may only view the record, and a `canEdit()` override can only deny. An override reads its record
+     * from the parameters, never `getRecord()`.
+     *
+     * @param array<string, mixed> $parameters
+     */
+    public function canAccess(array $parameters = []): bool
+    {
+        $record = $parameters['record'] ?? null;
+
+        return is_object($record) && $this->getResourceInstance()->getEditAuthorizationResponse($record)->isGranted;
+    }
+
+    /**
+     * @throws AccessDeniedHttpException when the resource refuses `update` on the record
+     * @throws AccessDeniedException     when an override refuses through security-core's own exception
+     */
+    protected function authorizeAccess(): void
+    {
+        $this->getResourceInstance()->authorizeEdit($this->getRecord());
+    }
+
+    /**
+     * @throws AccessDeniedHttpException when the resource refuses `update` on the record
+     * @throws AccessDeniedException     when an `authorizeAccess()` override refuses through security-core's own exception
+     */
     #[LiveAction]
     public function save(): ?RedirectResponse
     {
+        // Security: an onUpdated hook runs after the request's access check, so the write asks again.
+        $this->authorizeAccess();
+
         $schema = $this->getSchema('form');
 
         try {
@@ -128,7 +169,7 @@ abstract class EditRecord extends Page
 
             $data = $this->mutateFormDataBeforeSave($state);
 
-            $this->refuseUnmappedFormData($schema, $state, $data);
+            $this->refuseUnmappedFormData($schema, $state, $data, 'The resource page [%s] added [%s] in mutateFormDataBeforeSave(), but no component of its form maps those paths, so the default write would drop them. Map each with a component for a value the user may choose, with required(false) where the record would otherwise require it, or set it on the record in handleRecordUpdate(): a user can write every field, a Hidden one included.');
 
             $schema->setAssociationReader($schema->getAssociationReader()->withEntityManager($this->getEntityManager()));
 
@@ -300,34 +341,6 @@ abstract class EditRecord extends Page
         return $record;
     }
 
-    /**
-     * Refuse by name every path `mutateFormDataBeforeSave()` added to the
-     * validated state that no component of the form maps, which the mapping
-     * would drop.
-     *
-     * @param array<string, mixed> $state the validated state the hook was handed
-     * @param array<string, mixed> $data  the hook's answer
-     *
-     * @throws LogicException when the hook added a path no component of the form maps
-     */
-    private function refuseUnmappedFormData(Schema $schema, array $state, array $data): void
-    {
-        $paths = $schema->findUnmappedAdditions($state, $data);
-
-        if ($paths === []) {
-            return;
-        }
-
-        throw new LogicException(sprintf(
-            'The %s added [%s] in %s, but no component of its %s maps those paths, so the default write would drop them. Map each with a component — a Hidden one for a value the user should not type, with required(false) where the record would otherwise require it — or %s.',
-            sprintf('resource page [%s]', static::class),
-            implode(', ', $paths),
-            'mutateFormDataBeforeSave()',
-            'form',
-            'set it on the record in handleRecordUpdate()',
-        ));
-    }
-
     protected function getSavedNotification(): ?Notification
     {
         $title = $this->translateText($this->getSavedNotificationTitle());
@@ -346,8 +359,26 @@ abstract class EditRecord extends Page
         return new TranslatableMessage('resources.pages.edit_record.notifications.saved.title', [], 'sylament-panels');
     }
 
+    /**
+     * Where a save leaves for: nowhere while the page's `authorizeAccess()` still lets the user in; else the view page
+     * when they may view the record; else the index.
+     */
     protected function getRedirectUrl(): ?string
     {
-        return null;
+        try {
+            $this->authorizeAccess();
+
+            return null;
+        } catch (AccessDeniedException|HttpExceptionInterface) {
+            // A save that revoked the user's own access leaves the page rather than failing.
+        }
+
+        $resource = $this->getResourceInstance();
+
+        if ($resource->hasPage('view') && $resource->canView($this->getRecord())) {
+            return $resource->getUrl('view', [...$this->parentRecords, 'record' => $this->getRecordKey()]);
+        }
+
+        return $resource->getIndexUrl([...$this->parentRecords]);
     }
 }

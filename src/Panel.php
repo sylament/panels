@@ -6,6 +6,8 @@ namespace Sylament\Panels;
 
 use Closure;
 use Sylament\Panels\Panel\Concerns\HasAssets;
+use Sylament\Panels\Panel\Concerns\HasAuth;
+use Sylament\Panels\Panel\Concerns\HasAvatars;
 use Sylament\Panels\Panel\Concerns\HasBrandLogo;
 use Sylament\Panels\Panel\Concerns\HasBrandName;
 use Sylament\Panels\Panel\Concerns\HasBreadcrumbs;
@@ -30,12 +32,15 @@ use Sylament\Panels\Panel\Concerns\HasTheme;
 use Sylament\Panels\Panel\Concerns\HasTopbar;
 use Sylament\Panels\Panel\Concerns\HasTopNavigation;
 use Sylament\Panels\Panel\Concerns\HasUnsavedChangesAlerts;
+use Sylament\Panels\Panel\Concerns\HasUserMenu;
 use Sylament\Panels\Panel\LayoutVariant;
 use Sylament\Support\Components\Component;
 
 class Panel extends Component
 {
     use HasAssets;
+    use HasAuth;
+    use HasAvatars;
     use HasBrandLogo;
     use HasBrandName;
     use HasBreadcrumbs;
@@ -60,6 +65,7 @@ class Panel extends Component
     use HasTopbar;
     use HasTopNavigation;
     use HasUnsavedChangesAlerts;
+    use HasUserMenu;
 
     protected bool|Closure $isDefault = false;
 

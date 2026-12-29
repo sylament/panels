@@ -1,0 +1,9 @@
+{% if key == 'profile' %}
+    {{ sy_render_hook('panels::user-menu.profile.before') }}
+{% endif %}
+
+{{ sy_render_component(item) }}
+
+{% if key == 'profile' %}
+    {{ sy_render_hook('panels::user-menu.profile.after') }}
+{% endif %}

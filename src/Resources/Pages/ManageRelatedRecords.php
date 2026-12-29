@@ -6,6 +6,7 @@ namespace Sylament\Panels\Resources\Pages;
 
 use BackedEnum;
 use Closure;
+use LogicException;
 use Sylament\Actions\Action;
 use Sylament\Actions\CreateAction;
 use Sylament\Actions\EditAction;
@@ -14,12 +15,17 @@ use Sylament\Panels\Resources\Concerns\InteractsWithRelationshipTable;
 use Sylament\Panels\Resources\Pages\Concerns\InteractsWithRecord;
 use Sylament\Panels\Twig\PanelsIconAlias;
 use Sylament\Schemas\Schema;
+use Sylament\Schemas\State\AssociationReader;
 use Sylament\Schemas\State\Relationship;
+use Sylament\Support\Authorization\AccessDecisions;
 use Sylament\Support\Icons\IconManager;
 use Sylament\Tables\Concerns\HasTable;
 use Sylament\Tables\Contracts\InteractsWithTable;
 use Sylament\Tables\Table;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Symfony\Component\Security\Core\Authorization\AccessDecision;
 use Symfony\Component\Translation\TranslatableMessage;
+use Symfony\Contracts\Service\Attribute\Required;
 use Symfony\Contracts\Translation\TranslatableInterface;
 use Symfony\UX\LiveComponent\Metadata\UrlMapping;
 use Twig\Markup;
@@ -55,12 +61,67 @@ abstract class ManageRelatedRecords extends Page implements InteractsWithTable
 
     protected string $template = '@SylamentPanels/partials/Page/table.html.twig';
 
+    private ?AssociationReader $relatedRecordsAssociationReader = null;
+
+    /**
+     * @internal the reader the gate reads the related class off the owner's association through
+     */
+    #[Required]
+    public function setRelatedRecordsAssociationReader(AssociationReader $associationReader): void
+    {
+        $this->relatedRecordsAssociationReader = $associationReader;
+    }
+
     /**
      * @param array<string, string> $parentRecords
      */
     public function mount(int|string $record, array $parentRecords = []): void
     {
         $this->mountRecord($record, $parentRecords);
+    }
+
+    /**
+     * Whether the signed-in user may manage the related records of the owner under `record`: never without an owner
+     * object; else the related resource's `canAccess()`, or, with no related resource, `viewAny` on the related class
+     * under this page's switches; then this page's own `canViewAny()` override; and then the owner resource's record
+     * ladder on the owner. The band asks an unmounted
+     * instance, so an override reads the owner from the parameters, never `getRecord()`.
+     *
+     * @param array<string, mixed> $parameters
+     *
+     * @throws LogicException when the page was built outside the container, no voter answers under the panel's
+     *                        `strictAuthorization()`, or a kernel without SecurityBundle cannot answer
+     *                        `strictAuthorization()` or `checkPolicyExistence(false)`
+     */
+    public function canAccess(array $parameters = []): bool
+    {
+        $ownerRecord = $parameters['record'] ?? null;
+
+        if (! is_object($ownerRecord)) {
+            return false;
+        }
+
+        $relatedResource = static::getRelatedResource();
+
+        $response = ($relatedResource !== null)
+            ? AccessDecisions::make(isGranted: $this->getResourceRegistry()->get($relatedResource)->canAccess())
+            : $this->getRelationshipTableSubjectAuthorizationResponse('viewAny', $this->getRelatedRecordClass($ownerRecord));
+
+        return $this->applyAuthorizationMethodOverride('canViewAny', $response, null)->isGranted && parent::canAccess($parameters);
+    }
+
+    /**
+     * Asks the page's gate with its own record, as Filament's does.
+     *
+     * @throws AccessDeniedHttpException when the gate refuses the signed-in user
+     */
+    protected function authorizeAccess(): void
+    {
+        $ownerRecord = $this->getRecord();
+
+        if (! $this->canAccess(['record' => $ownerRecord])) {
+            throw AccessDecisions::denial(subject: $ownerRecord);
+        }
     }
 
     /**
@@ -165,6 +226,35 @@ abstract class ManageRelatedRecords extends Page implements InteractsWithTable
     }
 
     /**
+     * A create, a table action and an action on another record of the listed class than the owner, such as one in the
+     * schema of a row's modal, ask the relationship table; the owner's resource answers for any other action, on the
+     * owner or on a record of a class the page does not list.
+     *
+     * @throws LogicException when no voter answers under the panel's `strictAuthorization()`, or a kernel without
+     *                        SecurityBundle cannot answer `strictAuthorization()` or `checkPolicyExistence(false)`
+     */
+    public function getDefaultActionAuthorizationResponse(Action $action): ?AccessDecision
+    {
+        if ($action instanceof CreateAction || $action->getTable() instanceof Table) {
+            return $this->getRelationshipTableActionAuthorizationResponse($action);
+        }
+
+        $record = $action->getRecord();
+        $listedClass = $this->getRelationshipTableRecordClass();
+
+        if ($record instanceof $listedClass && $record !== $this->getRecord()) {
+            return $this->getRelationshipTableActionAuthorizationResponse($action);
+        }
+
+        return parent::getDefaultActionAuthorizationResponse($action);
+    }
+
+    public function getDefaultActionIndividualRecordAuthorizationResponseResolver(Action $action): ?Closure
+    {
+        return $this->getRelationshipTableIndividualRecordAuthorizationResponseResolver($action);
+    }
+
+    /**
      * A record created here joins the association this page lists, not the one
      * the page's own resource hangs under.
      */
@@ -188,5 +278,20 @@ abstract class ManageRelatedRecords extends Page implements InteractsWithTable
     public function managesRelatedRecords(): bool
     {
         return true;
+    }
+
+    /**
+     * The class the owner's association lists, read off its mapping, so an unmounted instance builds no table.
+     *
+     * @return class-string
+     *
+     * @throws LogicException when the page was built outside the container, or no to-many association backs the relationship
+     */
+    private function getRelatedRecordClass(object $ownerRecord): string
+    {
+        $reader = $this->relatedRecordsAssociationReader
+            ?? throw new LogicException(sprintf('The relationship page [%s] was built outside the container, so it holds no association reader; register it as an autowired service.', static::class));
+
+        return $reader->describeRelationship(new Relationship($ownerRecord, static::getRelationshipName()))->targetClass;
     }
 }

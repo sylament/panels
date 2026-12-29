@@ -14,6 +14,7 @@ use Sylament\Actions\Contracts\InteractsWithActions;
 use Sylament\Panels\Concerns\BelongsToPanel;
 use Sylament\Panels\Concerns\RefusesUndeclaredStatics;
 use Sylament\Panels\Navigation\NavigationItem;
+use Sylament\Panels\Pages\Concerns\CanAuthorizeAccess;
 use Sylament\Panels\Pages\Concerns\HasSubNavigation;
 use Sylament\Panels\Pages\Concerns\InteractsWithFormActions;
 use Sylament\Panels\Pages\Concerns\InteractsWithHeaderActions;
@@ -37,7 +38,10 @@ use function Symfony\Component\String\u;
 
 abstract class Page implements HasRenderHookScopes, InteractsWithActions, InteractsWithSchemas
 {
-    use BelongsToPanel;
+    use BelongsToPanel {
+        BelongsToPanel::hydratePanelId as protected hydrateBelongingPanelId;
+    }
+    use CanAuthorizeAccess;
     use DefaultActionTrait;
     /*
      * The alias stays ungrouped with the trait it renames: Rector splits a
@@ -105,6 +109,19 @@ abstract class Page implements HasRenderHookScopes, InteractsWithActions, Intera
     public function setRegisteredClass(string $class): void
     {
         $this->registeredClass = $class;
+    }
+
+    /**
+     * The access check reads the panel this restores and boots, so it waits for this too.
+     *
+     * @internal
+     */
+    public function hydratePanelId(?string $panelId): ?string
+    {
+        $panelId = $this->hydrateBelongingPanelId($panelId);
+        $this->authorizeAccessOnceHydrated('panelId');
+
+        return $panelId;
     }
 
     public function getPanel(): Panel
@@ -293,6 +310,14 @@ abstract class Page implements HasRenderHookScopes, InteractsWithActions, Intera
     public static function getRouteName(Panel $panel): string
     {
         return $panel->generateRouteName('pages.' . str_replace('/', '.', static::getSlug()));
+    }
+
+    /**
+     * Whether the page opens only to a user whose email address is verified, on a panel with `emailVerification()`.
+     */
+    public static function isEmailVerificationRequired(Panel $panel): bool
+    {
+        return $panel->isEmailVerificationRequired();
     }
 
     public static function getComponentName(): string

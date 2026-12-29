@@ -8,6 +8,10 @@ use Sylament\Support\Twig\SupportIconAlias;
 
 class PanelsIconAlias
 {
+    public const string AUTH_PASSWORD_RESET_REQUEST_ACTIONS_LOGIN = 'pages.password-reset.request-password-reset.actions.login';
+
+    public const string AUTH_PASSWORD_RESET_REQUEST_ACTIONS_LOGIN_RTL = 'pages.password-reset.request-password-reset.actions.login.rtl';
+
     public const string GLOBAL_SEARCH_FIELD = 'global-search.field';
 
     public const string PAGES_DASHBOARD_NAVIGATION_ITEM = 'pages.dashboard.navigation-item';
@@ -33,6 +37,10 @@ class PanelsIconAlias
     public const string TOPBAR_GROUP_TOGGLE_BUTTON = 'topbar.group.toggle-button';
 
     public const string TOPBAR_OPEN_SIDEBAR_BUTTON = 'topbar.open-sidebar-button';
+
+    public const string USER_MENU_LOGOUT_BUTTON = 'user-menu.logout-button';
+
+    public const string USER_MENU_PROFILE_ITEM = 'user-menu.profile-item';
 
     public const string USER_MENU_TRIGGER = 'user-menu.trigger';
 }
